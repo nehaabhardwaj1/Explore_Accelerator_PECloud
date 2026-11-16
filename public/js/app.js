@@ -3208,24 +3208,27 @@ function bindEditor() {
     if (_dirty) await window.saveEdits();
 
     try {
-      const res  = await fetch("/api/kdd/export-wricef", { method: "POST" });
-      const data = await res.json();
-      if (data.ok && data.filename) {
-        if (el) el.innerHTML = `
-          <div class="alert alert-success" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px">
-            <span>✅ <strong>${data.filename}</strong> — ${data.rowCount} WRICEF items</span>
-            <a href="/api/output/download/${encodeURIComponent(data.filename)}"
-               class="btn btn-primary btn-sm" download>⬇ Download</a>
-          </div>`;
-      } else {
-        if (el) el.innerHTML = `<div class="alert alert-danger">⚠️ ${data.error || "Export failed"}</div>`;
+      const sid = window._lastKddSessionId || localStorage.getItem("kddSessionId") || "default";
+      const res = await fetch(`/api/kdd/wricef?session_id=${encodeURIComponent(sid)}`, { method: "POST" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || "Export failed");
       }
+      const blob = await res.blob();
+      const cd   = res.headers.get("Content-Disposition") || "";
+      const m    = cd.match(/filename="([^"]+)"/);
+      const fname = m ? m[1] : "Accenture_WRICEF_Export.xlsx";
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement("a");
+      a.href = url; a.download = fname; document.body.appendChild(a); a.click();
+      document.body.removeChild(a); URL.revokeObjectURL(url);
+      if (el) el.innerHTML = `<div class="alert alert-success">✅ <strong>${fname}</strong> downloaded successfully</div>`;
     } catch (e) {
       if (el) el.innerHTML = `<div class="alert alert-danger">⚠️ ${escHtml(e.message)}</div>`;
     }
     btn.disabled = false;
     btn.textContent = "⬇ Export Excel";
-    setTimeout(() => { if (el) el.innerHTML = ""; }, 8000);
+    setTimeout(() => { if (el) el.innerHTML = ""; }, 6000);
   };
 
   // ── Project switcher ──
@@ -6757,7 +6760,7 @@ async function pagBPD() {
             <span style="background:rgba(255,255,255,0.15);color:#7dffb3;border-radius:12px;padding:3px 12px;font-size:11px;font-weight:600">&#10003; Generated</span>
             <button onclick="bpdExportPDF()" style="padding:7px 14px;border-radius:8px;background:rgba(255,255,255,0.9);color:#460073;border:none;font-weight:700;font-size:12px;cursor:pointer">&#128196; PDF</button>
             <button onclick="bpdDownloadWord()" style="padding:7px 14px;border-radius:8px;background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);font-weight:600;font-size:12px;cursor:pointer">&#128196; Word</button>
-            <button onclick="bpdExportPPTX()" style="padding:7px 14px;border-radius:8px;background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);font-weight:600;font-size:12px;cursor:pointer">&#128202; PPTX</button>
+            <button onclick="bpdExportPPTX()" style="display:none;padding:7px 14px;border-radius:8px;background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);font-weight:600;font-size:12px;cursor:pointer">&#128202; PPTX</button>
           </div>
         </div>
         <!-- Tab bar — inside a card -->
