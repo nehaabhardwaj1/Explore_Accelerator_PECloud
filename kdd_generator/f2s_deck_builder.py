@@ -801,6 +801,11 @@ async def _claude(prompt: str, timeout: int = 90) -> str:
 
 
 async def _claude_raw(prompt: str, timeout: int = 90) -> str:
+    from routes.deps import aicore_configured
+    if aicore_configured():
+        from ai_core_client import ask_claude
+        return await ask_claude(prompt, timeout)
+
     home    = str(Path.home())
     appdata = os.environ.get("APPDATA") or str(Path(home, "AppData", "Roaming"))
     sep     = ";" if sys.platform == "win32" else ":"

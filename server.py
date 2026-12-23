@@ -31,7 +31,7 @@ log = logging.getLogger("accelerator")
 # ── Shared deps ───────────────────────────────────────────────────────────────
 
 from routes.deps import (
-    CATALOG_PATH, CLAUDE_EXE, OUTPUT_DIR, PORT,
+    CATALOG_PATH, DATA_DIR, LLM_BACKEND, OUTPUT_DIR, PORT,
     load_cache, load_catalog, load_decisions,
     save_decisions, spawn_claude, sse,
 )
@@ -41,7 +41,8 @@ from routes.deps import (
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     log.info("Explore Accelerator starting on port %d", PORT)
-    log.info("Claude CLI: %s", CLAUDE_EXE)
+    log.info("LLM backend: %s", LLM_BACKEND)
+    log.info("Data dir: %s", DATA_DIR)
     if CATALOG_PATH.exists():
         cat = load_catalog()
         log.info("Catalog loaded: %d items", len(cat.get("items", [])))

@@ -66,9 +66,14 @@ def _make_env() -> dict:
 
 
 async def _spawn_claude(prompt: str, timeout: int = CLAUDE_TIMEOUT_S) -> str:
-    # Write prompt to a temp file so Claude CLI reads it immediately on startup —
-    # avoids the 3-second stdin timeout that fires in enterprise environments where
-    # MCP policy checks slow down CLI startup before stdin is opened.
+    from routes.deps import aicore_configured
+    if aicore_configured():
+        from ai_core_client import ask_claude
+        return await ask_claude(prompt, timeout)
+
+    # Local Claude CLI path. The prompt goes to a temp file rather than stdin —
+    # the CLI gives up on stdin after 3s, which it can exceed on enterprise
+    # machines where MCP policy checks delay startup.
     tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False,
                                       encoding="utf-8", dir=tempfile.gettempdir())
     try:

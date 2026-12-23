@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: explore-accelerator-data
+  namespace: explore-accelerator
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: explore-accelerator
+  namespace: explore-accelerator
+  labels:
+    app: explore-accelerator
+spec:
+  # ReadWriteOnce volume holds generated output and the decisions library, so a
+  # second replica could not mount it. Recreate avoids two pods racing for it
+  # during a rollout.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: explore-accelerator
+  template:
+    metadata:
+      labels:
+        app: explore-accelerator
+        sidecar.istio.io/inject: "true"
+    spec:
+      # The PVC mounts over /data with its own ownership, so the image's
+      # permissions do not apply. fsGroup makes the mounted volume group-writable
+      # for the container user; without it the app cannot create output files.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: app
+          image: <YOUR_REGISTRY>/explore-accelerator:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DATA_DIR
+              value: /data
+            - name: AICORE_MODEL
+              value: anthropic--claude-4.5-haiku
+            - name: AICORE_SERVICE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aicore-credentials
+                  key: serviceKey
+            - name: AICORE_RESOURCE_GROUP
+              valueFrom:
+                secretKeyRef:
+                  name: aicore-credentials
+                  key: resourceGroup
+            - name: AICORE_ORCHESTRATION_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aicore-credentials
+                  key: orchestrationUrl
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            # Generous: the catalog is parsed and the volume seeded on first boot.
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: explore-accelerator-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: explore-accelerator
+  namespace: explore-accelerator
+spec:
+  selector:
+    app: explore-accelerator
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

@@ -1,0 +1,15 @@
+.git
+.gitignore
+.claude
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+output
+decisions.json
+projects.json
+kdd-cache.json
+scope-catalog.backup-*.json
+*.zip
+*.bat
+k8s

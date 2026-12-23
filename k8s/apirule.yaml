@@ -1,0 +1,22 @@
+apiVersion: gateway.kyma-project.io/v2
+kind: APIRule
+metadata:
+  name: explore-accelerator
+  namespace: explore-accelerator
+spec:
+  hosts:
+    - explore-accelerator
+  service:
+    name: explore-accelerator
+    namespace: explore-accelerator
+    port: 80
+  gateway: kyma-system/kyma-gateway
+  # KDD generation streams over SSE and runs ~70s per scope item, so a batch of
+  # five exceeds the 180s default. 3600s is well inside the 3900s ceiling.
+  timeout: 3600
+  rules:
+    - path: /*
+      methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+      # WARNING: noAuth exposes this publicly and the app has no login of its own.
+      # Before any non-trial use, replace with a jwt handler — see k8s/README.md.
+      noAuth: true

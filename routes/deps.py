@@ -15,12 +15,26 @@ CLAUDE_MODEL   = os.environ.get("CLAUDE_MODEL", "claude-haiku-4-5-20251001")
 CLAUDE_TIMEOUT = int(os.environ.get("CLAUDE_TIMEOUT_S", "240"))
 PORT           = int(os.environ.get("PORT", "3000"))
 
-CATALOG_PATH   = ROOT / "scope-catalog.json"
-CACHE_PATH     = ROOT / "kdd-cache.json"
-DECISIONS_PATH = ROOT / "decisions.json"
-OUTPUT_DIR     = ROOT / "output"
+# Writable state lives under DATA_DIR so a container can point it at a mounted
+# volume; defaults to the repo root for local runs.
+DATA_DIR       = Path(os.environ.get("DATA_DIR", str(ROOT)))
 
-OUTPUT_DIR.mkdir(exist_ok=True)
+CACHE_PATH     = DATA_DIR / "kdd-cache.json"
+DECISIONS_PATH = DATA_DIR / "decisions.json"
+OUTPUT_DIR     = DATA_DIR / "output"
+
+# The catalog is read AND rewritten at runtime (save/upload/clear), so it must
+# live on the writable volume. The image ships a copy; seed the volume from it
+# on first boot so a fresh deployment starts with a usable catalog.
+CATALOG_PATH   = DATA_DIR / "scope-catalog.json"
+
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+if not CATALOG_PATH.exists():
+    _bundled = ROOT / "scope-catalog.json"
+    if _bundled.exists() and _bundled != CATALOG_PATH:
+        import shutil as _shutil
+        _shutil.copy2(str(_bundled), str(CATALOG_PATH))
 
 
 # ── Claude CLI ────────────────────────────────────────────────────────────────
@@ -67,7 +81,26 @@ def make_env() -> dict:
     return {**os.environ, "PATH": extra}
 
 
+def aicore_configured() -> bool:
+    """True when SAP AI Core credentials are present. The container always has
+    them; a local dev machine usually does not and falls back to the Claude CLI."""
+    return bool(
+        os.environ.get("AICORE_SERVICE_KEY")
+        or (os.environ.get("AICORE_CLIENT_ID") and os.environ.get("AICORE_CLIENT_SECRET"))
+    )
+
+
+LLM_BACKEND = "SAP AI Core" if aicore_configured() else "Claude CLI"
+
+
 async def spawn_claude(prompt: str, timeout: int = CLAUDE_TIMEOUT) -> str:
+    if aicore_configured():
+        from ai_core_client import ask_claude
+        return await ask_claude(prompt, timeout)
+    return await _spawn_claude_cli(prompt, timeout)
+
+
+async def _spawn_claude_cli(prompt: str, timeout: int = CLAUDE_TIMEOUT) -> str:
     is_cmd = sys.platform == "win32" and CLAUDE_EXE.lower().endswith((".cmd", ".bat"))
     if is_cmd:
         proc = await asyncio.create_subprocess_shell(

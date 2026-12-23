@@ -134,6 +134,11 @@ def _make_env() -> dict:
 
 
 async def _spawn_claude(prompt: str, timeout: int = 120) -> str:
+    from routes.deps import aicore_configured
+    if aicore_configured():
+        from ai_core_client import ask_claude
+        return await ask_claude(prompt, timeout)
+
     is_cmd = sys.platform == "win32" and _CLAUDE_EXE.lower().endswith((".cmd", ".bat"))
     if is_cmd:
         proc = await asyncio.create_subprocess_shell(

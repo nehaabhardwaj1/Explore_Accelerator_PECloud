@@ -7,3 +7,5 @@ httpx==0.28.1
 aiofiles==24.1.0
 python-dotenv==1.0.1
 pdfplumber==0.11.4
+sap-ai-sdk-gen[all]
+
