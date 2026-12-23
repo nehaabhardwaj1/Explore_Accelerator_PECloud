@@ -13,8 +13,13 @@ import re
 
 log = logging.getLogger(__name__)
 
-# Caps keep the prompt bounded; a scope item can release dozens of apps.
-_MAX_APPS          = 12
+# Caps keep the prompt bounded. Measured across scope items the app list runs
+# 0-66 with a median of 9, and the brain returns it alphabetically — so a tight
+# cap does not just shorten the list, it biases the generator towards apps
+# early in the alphabet. 100 clears the observed maximum with room to spare and
+# costs under a thousand tokens in the worst case; when it does bite, the count
+# travels with it so the prompt can say the list is partial.
+_MAX_APPS          = 100
 _MAX_PREREQUISITES = 10
 _MAX_MASTER_DATA   = 8
 
@@ -57,6 +62,10 @@ async def _brain_facts(scope_id: str) -> dict:
         apps = [a for a in (process.get("applications") or []) if isinstance(a, str)]
         if apps:
             facts["fioriApps"] = apps[:_MAX_APPS]
+            if len(apps) > _MAX_APPS:
+                # Let the prompt say the list is partial, so "use one from the
+                # list" is not asserted over a truncated set.
+                facts["fioriAppsTotal"] = len(apps)
         if process.get("target_release"):
             facts["targetRelease"] = process["target_release"]
 

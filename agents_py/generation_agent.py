@@ -219,10 +219,14 @@ async def _generate_and_enrich(item: dict, context: dict, past_decisions: list,
 
     # SAP facts from the brain (Stage 3). Absent when the brain is unreachable,
     # in which case the prompt is exactly what it was before.
-    apps = context.get("fioriApps") or []
+    apps      = context.get("fioriApps") or []
+    apps_total = context.get("fioriAppsTotal")        # set only when truncated
     if apps:
-        desc_parts.append("SAP Fiori apps released for this scope item:\n"
-                          + "\n".join(f"- {a}" for a in apps))
+        header = (f"SAP Fiori apps released for this scope item "
+                  f"(showing {len(apps)} of {apps_total}):"
+                  if apps_total else
+                  "SAP Fiori apps released for this scope item:")
+        desc_parts.append(header + "\n" + "\n".join(f"- {a}" for a in apps))
     if context.get("masterData"):
         desc_parts.append("Master data objects this process requires: "
                           + ", ".join(context["masterData"]))
@@ -232,9 +236,12 @@ async def _generate_and_enrich(item: dict, context: dict, past_decisions: list,
     desc_block = "\n\n".join(desc_parts)
 
     if apps:
+        partial  = (" The list above is partial, so a real app may be missing from it."
+                    if apps_total else "")
         app_rule = ('IMPORTANT: When a question names a SAP Fiori app, use one from the released list '
-                    'above, exactly as written there. If no listed app fits, write the question as '
-                    '"To confirm in workshop: [category] configuration approach" — do NOT invent an app name.')
+                    'above, exactly as written there.' + partial + ' If no listed app fits, write the '
+                    'question as "To confirm in workshop: [category] configuration approach" '
+                    '— do NOT invent an app name.')
     else:
         app_rule = ('IMPORTANT: If the description does not give enough detail to name a real Fiori app, '
                     'write the question as "To confirm in workshop: [category] configuration approach" '
