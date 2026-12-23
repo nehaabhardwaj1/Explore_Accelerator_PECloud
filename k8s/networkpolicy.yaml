@@ -1,0 +1,33 @@
+# The s4pc namespace has a default-deny-ingress NetworkPolicy with an empty pod
+# selector, so every pod is unreachable until it is explicitly allowed. Each app
+# in the namespace carries its own <app>-ingress policy; this is ours.
+#
+# Without it the symptom is misleading: the pod reports healthy and the APIRule
+# reports Ready, but every request — from the ingress gateway or from another
+# pod — fails with "upstream connect error ... connection timeout". The health
+# probes still pass, because the kubelet reaches the pod from the node.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: explore-accelerator-ingress
+  namespace: s4pc
+spec:
+  podSelector:
+    matchLabels:
+      app: explore-accelerator
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        # Both selectors in one list entry mean AND: the istio-ingressgateway
+        # pod in the istio-system namespace, and nothing else.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              app: istio-ingressgateway
+      ports:
+        # The container port, not the Service port.
+        - port: 3000
+          protocol: TCP

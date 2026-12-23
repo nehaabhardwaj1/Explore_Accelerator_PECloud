@@ -219,6 +219,9 @@ fi
 # placeholder and it is substituted here.
 sed "s|__PULL_ADDR__|${PULL_ADDR}|g" k8s/deployment.yaml | kubectl apply -f -
 kubectl apply -f k8s/apirule.yaml
+# Required: the namespace has a default-deny-ingress policy, so without this the
+# pod is healthy and the APIRule Ready, yet every request times out.
+sed "s|namespace: s4pc|namespace: $NS|" k8s/networkpolicy.yaml | kubectl apply -f -
 
 # The tag does not change between builds, so force a fresh pull.
 kubectl -n "$NS" rollout restart deployment/"$APP"

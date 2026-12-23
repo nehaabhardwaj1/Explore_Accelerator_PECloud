@@ -33,12 +33,17 @@ spec:
         app: explore-accelerator
         sidecar.istio.io/inject: "true"
     spec:
-      # The PVC mounts over /data with its own ownership, so the image's
-      # permissions do not apply. fsGroup makes the mounted volume group-writable
-      # for the container user; without it the app cannot create output files.
+      # fsGroup only — it must stay at pod level to make the mounted PVC
+      # group-writable, and it is harmless to the sidecar.
+      #
+      # Do NOT put runAsUser here. Pod-level securityContext applies to EVERY
+      # container, the Istio sidecar included, and the sidecar must run as 1337:
+      # Istio's iptables rules exempt that UID from inbound redirection. Forced
+      # to 1000, the proxy's own traffic to the app is redirected back into the
+      # proxy and every connection times out — while health probes still pass,
+      # because they arrive on loopback via 127.0.0.6 and skip the redirect.
+      # runAsUser belongs on the app container only, below.
       securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
         fsGroup: 1000
       # Credentials for the in-cluster Docker Registry module. The module creates
       # this secret in every namespace, so it needs no setup of its own.
@@ -53,6 +58,10 @@ spec:
           # :latest never changes digest-side, so without Always a rebuild would
           # redeploy the cached image.
           imagePullPolicy: Always
+          # Scoped to this container, so the Istio sidecar keeps its own UID 1337.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
           ports:
             - name: http
               containerPort: 3000
