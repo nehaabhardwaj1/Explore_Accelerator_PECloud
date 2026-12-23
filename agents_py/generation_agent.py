@@ -216,7 +216,29 @@ async def _generate_and_enrich(item: dict, context: dict, past_decisions: list,
         desc_parts.append(f"Key Process Flow:\n{context['flow']}")
     if context.get("benefits"):
         desc_parts.append(f"Business Benefits: {context['benefits']}")
+
+    # SAP facts from the brain (Stage 3). Absent when the brain is unreachable,
+    # in which case the prompt is exactly what it was before.
+    apps = context.get("fioriApps") or []
+    if apps:
+        desc_parts.append("SAP Fiori apps released for this scope item:\n"
+                          + "\n".join(f"- {a}" for a in apps))
+    if context.get("masterData"):
+        desc_parts.append("Master data objects this process requires: "
+                          + ", ".join(context["masterData"]))
+    if context.get("prerequisites"):
+        desc_parts.append("Prerequisite scope items:\n"
+                          + "\n".join(f"- {p}" for p in context["prerequisites"]))
     desc_block = "\n\n".join(desc_parts)
+
+    if apps:
+        app_rule = ('IMPORTANT: When a question names a SAP Fiori app, use one from the released list '
+                    'above, exactly as written there. If no listed app fits, write the question as '
+                    '"To confirm in workshop: [category] configuration approach" — do NOT invent an app name.')
+    else:
+        app_rule = ('IMPORTANT: If the description does not give enough detail to name a real Fiori app, '
+                    'write the question as "To confirm in workshop: [category] configuration approach" '
+                    '— do NOT fabricate an app name.')
 
     past_block = ""
     if past_decisions:
@@ -231,7 +253,7 @@ Scope: {item['id']} — {item['name']} | LOB: {item.get('lob','')} | Module: {mo
 {past_block}
 
 Rules: Cloud PE only. Each question must name a specific Fiori app or BTP service. No ABAP/ECC/SAP GUI/on-premise.
-IMPORTANT: If the description does not give enough detail to name a real Fiori app, write the question as "To confirm in workshop: [category] configuration approach" — do NOT fabricate an app name.
+{app_rule}
 
 Cover: [2] Fiori Config  [2] Master Data  [2] Approval/Workflow  [1] Outputs/Forms
        [2] Integration  [1] Reporting  [1] Authorisation  [2] Data Migration
