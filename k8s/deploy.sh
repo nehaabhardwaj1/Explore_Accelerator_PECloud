@@ -73,10 +73,18 @@ STATE=$(kubectl get dockerregistry default -n docker-registry -o jsonpath='{.sta
 [ "$STATE" = "Ready" ] || die "Docker Registry module state is '$STATE', not Ready."
 
 # Both addresses are assigned per cluster — the node pull port in particular is
-# not fixed, so it is read here rather than hardcoded anywhere.
-PUSH_ADDR=$(kubectl get dockerregistry default -n docker-registry -o jsonpath='{.status.pushAddress}')
-PULL_ADDR=$(kubectl get dockerregistry default -n docker-registry -o jsonpath='{.status.pullAddress}')
-[ -n "$PUSH_ADDR" ] && [ -n "$PULL_ADDR" ] || die "Registry addresses missing from the DockerRegistry status."
+# not fixed, so they are read here rather than hardcoded anywhere.
+#
+# Newer module versions nest these under status.internalAccess; older ones put
+# them directly on status. Try both rather than pinning to one shape.
+reg_addr() {
+  kubectl get dockerregistry default -n docker-registry \
+    -o jsonpath="{.status.internalAccess.$1}{.status.$1}" 2>/dev/null
+}
+PUSH_ADDR=$(reg_addr pushAddress)
+PULL_ADDR=$(reg_addr pullAddress)
+[ -n "$PUSH_ADDR" ] && [ -n "$PULL_ADDR" ] || die "Registry addresses missing from the DockerRegistry status.
+       Inspect it with:  kubectl get dockerregistry default -n docker-registry -o yaml"
 echo "push: $PUSH_ADDR"
 echo "pull: $PULL_ADDR"
 
