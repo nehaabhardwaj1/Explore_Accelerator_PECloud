@@ -141,15 +141,24 @@ git archive --format=tar HEAD -o "$WORK/context.tar"
 echo "context: $(du -h "$WORK/context.tar" | cut -f1)"
 
 # ─────────────────────────────────────────────────────────────────────────────
-say "6/8  Starting the kaniko build pod"
+say "6/8  Building and pushing the images"
 
-kubectl -n "$NS" delete pod "$BUILD_POD" --ignore-not-found --wait=true >/dev/null 2>&1 || true
+# One pod per image, deliberately. Kaniko unpacks the base image over the
+# container's own filesystem, so /workspace does not survive a build — a second
+# build in the same pod fails with 'chdir to cwd ("/workspace")'. A fresh pod per
+# image is the supported way to build more than one.
+build_image() {
+  local dockerfile="$1" tag="$2"
+  echo
+  echo "--- ${tag}  (${dockerfile}) ---"
 
-# The :debug tag is required: it ships busybox, so `kubectl cp` (which needs tar)
-# and `kubectl exec` work. The plain executor image is distroless and has neither.
-# The Istio sidecar is disabled — it would intercept the registry push and keeps
-# the pod from ever terminating cleanly.
-kubectl -n "$NS" apply -f - <<EOF
+  kubectl -n "$NS" delete pod "$BUILD_POD" --ignore-not-found --wait=true >/dev/null 2>&1 || true
+
+  # The :debug tag is required: it ships busybox, so the shell and tar below
+  # exist. The plain executor image is distroless and has neither. The Istio
+  # sidecar is disabled — it would intercept the registry push and keep the pod
+  # from ever terminating cleanly.
+  kubectl -n "$NS" apply -f - <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -174,35 +183,27 @@ spec:
         secretName: kaniko-docker-config
 EOF
 
-kubectl -n "$NS" wait --for=condition=Ready "pod/$BUILD_POD" --timeout=300s \
-  || die "Build pod never became ready. Inspect it:
+  kubectl -n "$NS" wait --for=condition=Ready "pod/$BUILD_POD" --timeout=300s \
+    || die "Build pod never became ready. Inspect it:
        kubectl -n $NS describe pod $BUILD_POD"
 
-# ─────────────────────────────────────────────────────────────────────────────
-say "7/8  Building and pushing the image"
+  # The tar is streamed through exec rather than `kubectl cp`. On Windows, cp is
+  # given a path like C:/Users/... and reads the drive colon as the pod:path
+  # separator — "one of src or dest must be a local file specification". Piping
+  # avoids local paths altogether and behaves the same on every platform.
+  #
+  # MSYS_NO_PATHCONV/MSYS2_ARG_CONV_EXCL stop Git Bash rewriting the paths meant
+  # for INSIDE the container: without them /busybox/sh is handed to kubectl as
+  # C:/Users/.../Git/busybox/sh. Set per command, not globally, because the local
+  # paths elsewhere in this script do need the conversion. The input redirect is
+  # handled by the shell, so it is unaffected.
+  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
+  kubectl -n "$NS" exec -i "$BUILD_POD" -- /busybox/sh -c \
+    "tar -xf - -C /workspace && ls /workspace/${dockerfile}" < "$WORK/context.tar"
 
-# The tar is streamed through exec rather than `kubectl cp`. On Windows, cp is
-# given a path like C:/Users/... and reads the drive colon as the pod:path
-# separator — "one of src or dest must be a local file specification". Piping
-# avoids local paths altogether and behaves the same on every platform.
-#
-# MSYS_NO_PATHCONV/MSYS2_ARG_CONV_EXCL stop Git Bash rewriting the paths that are
-# meant for INSIDE the container: without them /busybox/sh is handed to kubectl as
-# C:/Users/.../Git/busybox/sh. They are set per command, not globally, because
-# the local paths elsewhere in this script do need the conversion.
-# The input redirect is handled by the shell, so it is unaffected.
-MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
-kubectl -n "$NS" exec -i "$BUILD_POD" -- /busybox/sh -c \
-  'tar -xf - -C /workspace && ls /workspace/Dockerfile' < "$WORK/context.tar"
-
-# The in-cluster registry is plain HTTP on :5000, so TLS is waived — but only for
-# that host. The base image still comes from Docker Hub over verified TLS.
-# Same Git Bash path-rewriting guard as above: every path here is in-container.
-#
-# Two images from the one context: the app, and the approuter that fronts it.
-build_image() {
-  local dockerfile="$1" tag="$2"
-  echo "--- building ${tag} from ${dockerfile} ---"
+  # The in-cluster registry is plain HTTP on :5000, so TLS is waived — but only
+  # for that host. The base image still comes from Docker Hub over verified TLS.
+  # No --cleanup: it wipes the filesystem the build is running from.
   MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
   kubectl -n "$NS" exec "$BUILD_POD" -- /kaniko/executor \
     --context=dir:///workspace \
@@ -210,12 +211,16 @@ build_image() {
     --destination="${PUSH_ADDR}/${tag}:latest" \
     --insecure-registry="${PUSH_ADDR}" \
     --skip-tls-verify-registry="${PUSH_ADDR}" \
-    --single-snapshot \
-    --cleanup
+    --single-snapshot
 }
 
 build_image Dockerfile           "${APP}"
 build_image Dockerfile.approuter "${APP}-approuter"
+
+# ─────────────────────────────────────────────────────────────────────────────
+say "7/8  Images pushed"
+echo "  ${PUSH_ADDR}/${APP}:latest"
+echo "  ${PUSH_ADDR}/${APP}-approuter:latest"
 
 # ─────────────────────────────────────────────────────────────────────────────
 say "8/8  Deploying"
