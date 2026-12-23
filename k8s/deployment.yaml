@@ -2,7 +2,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: explore-accelerator-data
-  namespace: explore-accelerator
+  namespace: s4pc
 spec:
   accessModes:
     - ReadWriteOnce
@@ -14,7 +14,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: explore-accelerator
-  namespace: explore-accelerator
+  namespace: s4pc
   labels:
     app: explore-accelerator
 spec:
@@ -40,9 +40,18 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
         fsGroup: 1000
+      # Credentials for the in-cluster Docker Registry module. The module creates
+      # this secret in every namespace, so it needs no setup of its own.
+      imagePullSecrets:
+        - name: dockerregistry-config
       containers:
         - name: app
-          image: <YOUR_REGISTRY>/explore-accelerator:latest
+          # __PULL_ADDR__ is replaced by k8s/deploy.sh with the pull address read
+          # from the DockerRegistry CR. The port is assigned per cluster, so it
+          # cannot be hardcoded here.
+          image: __PULL_ADDR__/explore-accelerator:latest
+          # :latest never changes digest-side, so without Always a rebuild would
+          # redeploy the cached image.
           imagePullPolicy: Always
           ports:
             - name: http
@@ -50,26 +59,26 @@ spec:
           env:
             - name: DATA_DIR
               value: /data
+            # The AI Core service key is mounted as a file rather than injected as
+            # a value — the convention every other workload in this namespace uses.
+            - name: AICORE_KEY_FILE
+              value: /etc/aicore/key.json
+            # Resource group holding the orchestration deployment below.
+            - name: AICORE_RESOURCE_GROUP
+              value: default
+            # Orchestration deployment d7a005b00314155c, scenario "orchestration".
+            - name: AICORE_ORCHESTRATION_URL
+              value: https://api.ai.prod.eu-central-1.aws.ml.hana.ondemand.com/v2/inference/deployments/d7a005b00314155c
+            # Deployed in this resource group: anthropic--claude-4.5-haiku,
+            # anthropic--claude-4.6-sonnet, anthropic--claude-4.8-opus.
             - name: AICORE_MODEL
               value: anthropic--claude-4.5-haiku
-            - name: AICORE_SERVICE_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: aicore-credentials
-                  key: serviceKey
-            - name: AICORE_RESOURCE_GROUP
-              valueFrom:
-                secretKeyRef:
-                  name: aicore-credentials
-                  key: resourceGroup
-            - name: AICORE_ORCHESTRATION_URL
-              valueFrom:
-                secretKeyRef:
-                  name: aicore-credentials
-                  key: orchestrationUrl
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: aicore-key
+              mountPath: /etc/aicore
+              readOnly: true
           resources:
             requests:
               cpu: 200m
@@ -99,12 +108,17 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: explore-accelerator-data
+        # Pre-existing secret, shared with llm-gateway, brain and user-story-agent.
+        - name: aicore-key
+          secret:
+            secretName: aicore-key
+            defaultMode: 0440
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: explore-accelerator
-  namespace: explore-accelerator
+  namespace: s4pc
 spec:
   selector:
     app: explore-accelerator

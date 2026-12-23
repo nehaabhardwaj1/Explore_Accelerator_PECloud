@@ -84,8 +84,10 @@ def make_env() -> dict:
 def aicore_configured() -> bool:
     """True when SAP AI Core credentials are present. The container always has
     them; a local dev machine usually does not and falls back to the Claude CLI."""
+    key_file = os.environ.get("AICORE_KEY_FILE", "")
     return bool(
         os.environ.get("AICORE_SERVICE_KEY")
+        or (key_file and os.path.isfile(key_file))
         or (os.environ.get("AICORE_CLIENT_ID") and os.environ.get("AICORE_CLIENT_SECRET"))
     )
 
