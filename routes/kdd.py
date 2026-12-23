@@ -84,7 +84,10 @@ async def kdd_generate(request: Request):
                 yield sse(ev)
 
             if not all_rows:
-                yield sse({"type": "fatal", "message": "No KDDs generated — check scope IDs exist in the catalog."})
+                failed = src_counts.get("error", 0)
+                total  = failed + src_counts.get("claude", 0) + src_counts.get("cache", 0)
+                detail = f"{failed}/{total} scope item(s) failed — see error messages above. Check server logs for details." if failed else "No KDDs generated — check scope IDs exist in the catalog."
+                yield sse({"type": "fatal", "message": detail})
                 return
 
             yield sse({"type": "progress", "message": "Building Excel workbook…"})

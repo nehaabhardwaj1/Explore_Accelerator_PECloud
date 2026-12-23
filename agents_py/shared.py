@@ -57,6 +57,33 @@ AUTO_REPLACEMENTS = {
     "R/3":            "source system",
 }
 
+import re as _re
+
+def correct_lob(process_name: str, catalog_lob: str) -> str:
+    """SAP's businessProcessGroupName sometimes mis-tags cross-functional processes.
+    Use the process name as a primary signal; fall back to catalog LOB."""
+    n = (process_name or "").lower()
+    if _re.search(r"\bproduc|manufactur|shop floor|production order|work order|\bmrp\b|capacity plan", n):
+        return "Manufacturing"
+    if _re.search(r"\bwarehouse\b|goods receipt|goods issue|transfer order|\bewm\b|\bwm\b|inbound delivery|outbound delivery", n):
+        return "Supply Chain"
+    if _re.search(r"\bpurchase order|purchas|procure|sourcing|supplier|vendor eval|\bariba\b|spend analys", n):
+        return "Sourcing and Procurement"
+    if _re.search(r"\bmaintenance\b|breakdown|corrective maint|preventive maint|equipment manage|plant maintenance", n):
+        return "Asset Management"
+    if _re.search(r"\bpayroll\b|talent|workforce|employee central|personnel|time management|hr master", n):
+        return "Human Resources"
+    if _re.search(r"project billing|project management|professional service|time.*expense|project.*revenue", n):
+        return "Professional Services"
+    if _re.search(r"treasury|cash management|bank account|payment factory|liquidity", n):
+        return "Finance"
+    if (_re.search(r"order-to-cash|quote.to.cash|\bcrm\b|lead manage", n) or
+            (_re.search(r"customer order|opportunity", n) and
+             not _re.search(r"project.based|accounting|procurement", n))):
+        return "Sales"
+    return catalog_lob or "Other"
+
+
 LOB_MODULE = {
     "Finance":                                 "FIN",
     "FAC Finance and Controlling":             "FIN",

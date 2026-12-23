@@ -110,10 +110,19 @@ def load_catalog() -> dict:
         return {"items": []}
     data = json.loads(CATALOG_PATH.read_text("utf-8"))
     if isinstance(data, list):
-        return {"items": data}
-    # Chrome extension saves as "processes" key; normalise to "items"
-    if "processes" in data and "items" not in data:
-        data = {**data, "items": data["processes"]}
+        items = data
+        data  = {"items": items}
+    elif "processes" in data and "items" not in data:
+        items = data["processes"]
+        data  = {**data, "items": items}
+    else:
+        items = data.get("items", [])
+
+    # Correct LOBs that SAP mis-tags in the catalog (e.g. 54V "Produce and Sell" → Manufacturing)
+    from agents_py.shared import correct_lob
+    for item in items:
+        item["lob"] = correct_lob(item.get("name", ""), item.get("lob", ""))
+
     return data
 
 

@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from .shared import CLAUDE_MODEL, CLAUDE_TIMEOUT_S, LOB_MODULE, PROMPT_VERSION, ROOT
+from .shared import CLAUDE_MODEL, CLAUDE_TIMEOUT_S, LOB_MODULE, PROMPT_VERSION, ROOT, correct_lob
 
 log = logging.getLogger(__name__)
 
@@ -66,45 +66,69 @@ def _make_env() -> dict:
 
 
 async def _spawn_claude(prompt: str, timeout: int = CLAUDE_TIMEOUT_S) -> str:
+    # Write prompt to a temp file so Claude CLI reads it immediately on startup —
+    # avoids the 3-second stdin timeout that fires in enterprise environments where
+    # MCP policy checks slow down CLI startup before stdin is opened.
+    tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False,
+                                      encoding="utf-8", dir=tempfile.gettempdir())
+    try:
+        tmp.write(prompt)
+        tmp.flush()
+        tmp.close()
+        return await _spawn_claude_file(tmp.name, timeout)
+    finally:
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
+
+
+async def _spawn_claude_file(prompt_path: str, timeout: int = CLAUDE_TIMEOUT_S) -> str:
     is_cmd = sys.platform == "win32" and _CLAUDE_EXE.lower().endswith((".cmd", ".bat"))
     args   = [_CLAUDE_EXE, "--model", CLAUDE_MODEL, "--print", "--dangerously-skip-permissions"]
 
-    if is_cmd:
-        # .cmd shims need cmd.exe shell
-        shell_args = f'"{_CLAUDE_EXE}" --model {CLAUDE_MODEL} --print --dangerously-skip-permissions'
-        proc = await asyncio.create_subprocess_shell(
-            shell_args,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=_make_env(),
-            cwd=tempfile.gettempdir(),
-        )
-    else:
-        proc = await asyncio.create_subprocess_exec(
-            *args,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=_make_env(),
-            cwd=tempfile.gettempdir(),
-        )
+    with open(prompt_path, "rb") as stdin_file:
+        if is_cmd:
+            shell_args = f'"{_CLAUDE_EXE}" --model {CLAUDE_MODEL} --print --dangerously-skip-permissions'
+            proc = await asyncio.create_subprocess_shell(
+                shell_args,
+                stdin=stdin_file,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=_make_env(),
+                cwd=tempfile.gettempdir(),
+            )
+        else:
+            proc = await asyncio.create_subprocess_exec(
+                *args,
+                stdin=stdin_file,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=_make_env(),
+                cwd=tempfile.gettempdir(),
+            )
 
     try:
         stdout, stderr = await asyncio.wait_for(
-            proc.communicate(prompt.encode("utf-8")), timeout=timeout
+            proc.communicate(), timeout=timeout
         )
     except (asyncio.TimeoutError, asyncio.CancelledError):
         try:
             proc.kill()
         except ProcessLookupError:
             pass
-        await proc.wait()  # prevent zombie process accumulation
+        await proc.wait()
         raise
 
     if proc.returncode != 0:
-        msg = stderr.decode("utf-8", errors="replace")[:200]
-        raise RuntimeError(f"Claude exited {proc.returncode}: {msg}")
+        msg = stderr.decode("utf-8", errors="replace")[:300].strip()
+        # Filter out enterprise MCP policy warnings — they are not real errors
+        real_errors = [l for l in msg.splitlines()
+                       if not l.startswith("Warning:") and not l.startswith("Note:") and l.strip()]
+        real_msg = "\n".join(real_errors).strip()
+        if real_msg:
+            raise RuntimeError(f"Claude exited {proc.returncode}: {real_msg}")
+        raise RuntimeError(f"Claude exited {proc.returncode} (no stderr — transient API error)")
 
     return stdout.decode("utf-8", errors="replace")
 
@@ -177,7 +201,8 @@ def _fill_defaults(rows: list, item: dict, mod: str) -> list:
 # ── Call 1+2 (merged): Question Generation + Enrichment ──────────────────────
 async def _generate_and_enrich(item: dict, context: dict, past_decisions: list,
                                 retry: int = 0) -> list:
-    mod = LOB_MODULE.get(item.get("lob", ""), "Cross")
+    lob = correct_lob(item.get("name", ""), item.get("lob", ""))
+    mod = LOB_MODULE.get(lob, "Cross")
 
     desc_parts = []
     if context.get("overview"):
@@ -295,7 +320,7 @@ async def run(state: dict) -> dict:
     context        = state.get("context", {})
     past_decisions = state.get("past_decisions", [])
     on_event       = state.get("on_event")
-    mod            = LOB_MODULE.get(item.get("lob", ""), "Cross")
+    mod            = LOB_MODULE.get(correct_lob(item.get("name", ""), item.get("lob", "")), "Cross")
     t0             = time.monotonic()
 
     def emit(msg: str):

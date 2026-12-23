@@ -6,7 +6,7 @@ import logging
 from datetime import datetime
 
 from . import cache_agent, library_agent, context_agent, generation_agent, validation_agent
-from .shared import LOB_MODULE
+from .shared import LOB_MODULE, correct_lob
 
 log = logging.getLogger(__name__)
 
@@ -34,8 +34,8 @@ def _build_overview(item: dict, version: str) -> dict:
     return {
         "id":               item["id"],
         "name":             item["name"],
-        "module":           LOB_MODULE.get(item.get("lob", ""), "Cross"),
-        "lob":              item.get("lob", ""),
+        "lob":              correct_lob(item.get("name", ""), item.get("lob", "")),
+        "module":           LOB_MODULE.get(correct_lob(item.get("name", ""), item.get("lob", "")), "Cross"),
         "version":          version,
         "overview":         overview_text,
         "keyProcessFlow":   "\n".join(f"{i+1}. {s}" for i, s in enumerate(sec["flow"])),
@@ -143,8 +143,24 @@ async def run(items: list, cache_data=None, on_event=None, concurrency: int = 3,
                   "message": "[3/5] Parsing SAP process context…", "stage": 3})
             state = await context_agent.run(state)
 
-            # ── Stage 4: Generation ────────────────────────────────────────────
-            state = await generation_agent.run(state)
+            # ── Stage 4: Generation — with retry on transient Claude failures ──
+            gen_attempts = 0
+            while True:
+                gen_attempts += 1
+                try:
+                    state = await generation_agent.run(state)
+                    break
+                except RuntimeError as gen_exc:
+                    err_str = str(gen_exc)
+                    is_transient = "Claude exited" in err_str and gen_attempts < 3
+                    if is_transient:
+                        wait = gen_attempts * 3
+                        log.warning("%s — %s — retrying in %ds (attempt %d/3)", id_, err_str[:80], wait, gen_attempts)
+                        emit({"type": "progress", "item": id_, "name": item["name"],
+                              "message": f"[4/5] Claude API error — retrying ({gen_attempts}/3)…", "stage": 4})
+                        await asyncio.sleep(wait)
+                    else:
+                        raise
 
             # ── Stage 5: Validation ────────────────────────────────────────────
             emit({"type": "progress", "item": id_, "name": item["name"],
