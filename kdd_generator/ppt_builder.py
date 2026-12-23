@@ -140,8 +140,9 @@ def build(json_path: Path) -> Path:
     for i, row in enumerate(rows, start=1):
         _kdd_slide(prs, row, i, len(rows))
 
-    out_dir = ROOT / "output"
-    out_dir.mkdir(exist_ok=True)
+    from routes.deps import OUTPUT_DIR
+    out_dir = OUTPUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     client  = "".join(c if c.isalnum() else "_" for c in (meta.get("client") or ""))[:20]
     project = "".join(c if c.isalnum() else "_" for c in (meta.get("project") or ""))[:20]

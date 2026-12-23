@@ -8,6 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+# Runtime state lives on the writable volume, not beside the code.
+from routes.deps import BDCQ_PATH, CATALOG_PATH
+
 
 class InputRequired(Exception):
     """Raised when required input parameters are missing from the task."""
@@ -56,7 +59,7 @@ async def _run_kdd_generate(params: dict, text: str, on_progress) -> list:
     client  = params.get("client", "")
     project = params.get("project", "")
 
-    catalog_path = ROOT / "scope-catalog.json"
+    catalog_path = CATALOG_PATH
     if not catalog_path.exists():
         raise FileNotFoundError("scope-catalog.json not found")
 
@@ -117,7 +120,7 @@ async def _run_catalog_search(params: dict, text: str) -> list:
     query = params.get("query") or text
     limit = int(params.get("limit") or 10)
 
-    catalog_path = ROOT / "scope-catalog.json"
+    catalog_path = CATALOG_PATH
     if not catalog_path.exists():
         return [{"name": "Error", "parts": [{"type": "text", "text": "scope-catalog.json not found"}]}]
 
@@ -144,7 +147,7 @@ async def _run_catalog_search(params: dict, text: str) -> list:
 
 
 async def _run_bdcq_status() -> list:
-    bdcq_path = ROOT / "bdcq" / "bdcq-questions.json"
+    bdcq_path = BDCQ_PATH
     if not bdcq_path.exists():
         return [{"name": "BDCQ Status", "parts": [{"type": "text", "text": "bdcq-questions.json not found"}]}]
     data    = json.loads(bdcq_path.read_text("utf-8"))

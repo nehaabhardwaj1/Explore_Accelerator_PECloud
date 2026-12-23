@@ -6,7 +6,8 @@ from .shared import ROOT
 
 log = logging.getLogger(__name__)
 
-DECISIONS_PATH = ROOT / "decisions.json"
+# Decisions are written at runtime, so they live on the writable volume.
+from routes.deps import DECISIONS_PATH
 
 
 async def run(state: dict) -> dict:

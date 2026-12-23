@@ -10,7 +10,11 @@ from kdd_generator.helpers import current_sap_release
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/f2s", tags=["f2s"])
 
+# ROOT still addresses files shipped in the image (the f2s/ content pack);
+# runtime state comes from routes.deps, which points it at the writable volume.
 ROOT = Path(__file__).resolve().parent.parent
+
+from routes.deps import BDCQ_PATH, CACHE_PATH, CATALOG_PATH
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -21,7 +25,7 @@ _catalog_mtime: float = 0.0
 
 def _load_catalog() -> dict:
     global _catalog_cache, _catalog_mtime
-    path = ROOT / "scope-catalog.json"
+    path = CATALOG_PATH
     try:
         mtime = path.stat().st_mtime if path.exists() else 0.0
     except OSError:
@@ -72,7 +76,7 @@ def _load_bdcq_indexes() -> tuple:
     """Returns (scope_idx, lob_idx, domain_idx) matching the deck builder's three-pattern logic."""
     global _bdcq_indexes_cache, _bdcq_indexes_mtime
     import re as _re
-    path = ROOT / "bdcq" / "bdcq-questions.json"
+    path = BDCQ_PATH
     try:
         mtime = path.stat().st_mtime if path.exists() else 0.0
     except OSError:
@@ -133,7 +137,7 @@ _kdd_cache_mtime: float = 0.0
 
 def _load_kdd_cache() -> dict:
     global _kdd_cache_cache, _kdd_cache_mtime
-    path = ROOT / "kdd-cache.json"
+    path = CACHE_PATH
     try:
         mtime = path.stat().st_mtime if path.exists() else 0.0
     except OSError:

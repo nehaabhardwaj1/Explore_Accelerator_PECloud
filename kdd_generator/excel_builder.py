@@ -296,8 +296,9 @@ def build_excel(all_rows: list, meta: dict, output_path: Path = None) -> Path:
         if project: parts.append(project)
         parts.append(today)
         filename    = "_".join(parts) + ".xlsx"
-        out_dir     = ROOT / "output"
-        out_dir.mkdir(exist_ok=True)
+        from routes.deps import OUTPUT_DIR
+        out_dir     = OUTPUT_DIR
+        out_dir.mkdir(parents=True, exist_ok=True)
         output_path = out_dir / filename
 
     wb.save(str(output_path))

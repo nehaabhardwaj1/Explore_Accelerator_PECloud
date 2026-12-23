@@ -20,7 +20,12 @@ from pptx.util import Inches, Pt
 from kdd_generator.helpers import current_sap_release
 
 log = logging.getLogger(__name__)
+# ROOT addresses content shipped in the image (the f2s/ pack); everything that
+# is read or written at runtime comes from routes.deps, which points at the
+# writable volume.
 ROOT = Path(__file__).resolve().parent.parent
+
+from routes.deps import BDCQ_PATH, CACHE_PATH, CATALOG_PATH, OUTPUT_DIR
 
 # Per-build token accumulator — ContextVar so concurrent requests don't race.
 # Estimates only (CLI does not expose real token counts): chars / 4 ≈ tokens.
@@ -3408,11 +3413,11 @@ async def build_async(meta: dict, scope_ids: list) -> tuple:
     _build_tokens_var.set(_tokens)
     _t0 = time.monotonic()
 
-    catalog              = _load_catalog(ROOT / "scope-catalog.json")
+    catalog              = _load_catalog(CATALOG_PATH)
     f2s_idx              = _load_f2s_index()
     scope_bdcq_idx, lob_bdcq_idx, domain_bdcq_idx = _build_bdcq_indexes(
-        ROOT / "bdcq" / "bdcq-questions.json")
-    kdd_cache            = _load_kdd_cache(ROOT / "kdd-cache.json")
+        BDCQ_PATH)
+    kdd_cache            = _load_kdd_cache(CACHE_PATH)
 
     omissions: list = []
     brand       = _hex_rgb(meta.get("brandColor") or "#A100FF")
@@ -3689,7 +3694,7 @@ async def build_async(meta: dict, scope_ids: list) -> tuple:
              scope_ids=[item.get("id","") for item in scope_items],
              lobs=lobs)
 
-    out_dir  = ROOT / "output"
+    out_dir  = OUTPUT_DIR
     out_dir.mkdir(exist_ok=True)
     safe_cli = re.sub(r"[^\w]", "_", client)[:20]
     filename = f"F2S_Workshop_{safe_cli}_{date.today().strftime('%Y%m%d')}.pptx"

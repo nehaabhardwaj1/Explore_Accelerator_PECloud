@@ -36,6 +36,29 @@ if not CATALOG_PATH.exists():
         import shutil as _shutil
         _shutil.copy2(str(_bundled), str(CATALOG_PATH))
 
+# BDCQ data is per-project and gitignored, so the image never ships
+# bdcq-questions.json — it arrives by upload at runtime and therefore has to
+# live on the writable volume, not the container filesystem. The grounding
+# reference pack IS shipped in the image; seed it across on first boot so a
+# fresh volume starts out usable.
+BDCQ_DIR      = DATA_DIR / "bdcq"
+BDCQ_PATH     = BDCQ_DIR / "bdcq-questions.json"
+GROUNDING_DIR = BDCQ_DIR / "grounding"
+
+GROUNDING_DIR.mkdir(parents=True, exist_ok=True)
+
+_bundled_bdcq = ROOT / "bdcq"
+if _bundled_bdcq != BDCQ_DIR and _bundled_bdcq.exists():
+    import shutil as _shutil
+    _bundled_grounding = _bundled_bdcq / "grounding"
+    if _bundled_grounding.is_dir():
+        for _src in _bundled_grounding.glob("*.json"):
+            if not (GROUNDING_DIR / _src.name).exists():
+                _shutil.copy2(str(_src), str(GROUNDING_DIR / _src.name))
+    _bundled_questions = _bundled_bdcq / "bdcq-questions.json"
+    if _bundled_questions.exists() and not BDCQ_PATH.exists():
+        _shutil.copy2(str(_bundled_questions), str(BDCQ_PATH))
+
 
 # ── Claude CLI ────────────────────────────────────────────────────────────────
 

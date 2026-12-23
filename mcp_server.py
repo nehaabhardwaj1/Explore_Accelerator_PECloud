@@ -15,6 +15,11 @@ def _strip_html(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+
+# Runtime state lives on the writable volume when DATA_DIR is set; for a local
+# stdio run DATA_DIR defaults to ROOT, so these resolve exactly as before.
+from routes.deps import BDCQ_PATH, CATALOG_PATH
 
 # ── Tool registry ──────────────────────────────────────────────────────────────
 
@@ -77,7 +82,7 @@ TOOLS = [
 # ── Tool implementations ───────────────────────────────────────────────────────
 
 def _load_catalog() -> list:
-    p = ROOT / "scope-catalog.json"
+    p = CATALOG_PATH
     if not p.exists():
         return []
     data = json.loads(p.read_text("utf-8"))
@@ -87,7 +92,7 @@ def _load_catalog() -> list:
 
 
 def _load_bdcq():
-    p = ROOT / "bdcq" / "bdcq-questions.json"
+    p = BDCQ_PATH
     if not p.exists():
         return None
     return json.loads(p.read_text("utf-8"))
@@ -195,7 +200,7 @@ async def _tool_generate_kdd(args: dict) -> dict:
     if not rows:
         return {"error": "No KDD rows generated", "events": events[-5:]}
 
-    raw_cat = json.loads((ROOT / "scope-catalog.json").read_text("utf-8")) if (ROOT / "scope-catalog.json").exists() else {}
+    raw_cat = json.loads(CATALOG_PATH.read_text("utf-8")) if CATALOG_PATH.exists() else {}
     if not isinstance(raw_cat, dict):
         raw_cat = {}
     meta = {

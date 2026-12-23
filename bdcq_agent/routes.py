@@ -17,8 +17,10 @@ ROOT   = Path(__file__).resolve().parent.parent
 log    = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/bdcq", tags=["bdcq"])
 
-BDCQ_PATH          = ROOT / "bdcq" / "bdcq-questions.json"
-GROUNDING_DIR      = ROOT / "bdcq" / "grounding"
+# BDCQ questions and grounding uploads are runtime state: they live on the
+# writable volume, not in the image. See routes/deps.py.
+from routes.deps import BDCQ_PATH, CATALOG_PATH, GROUNDING_DIR
+
 ALL_COUNTRIES_PATH = GROUNDING_DIR / "BDCQ_S4HANA_PublicCloud_v4_AllCountries.json"
 
 
@@ -185,7 +187,7 @@ def _load_catalog() -> dict:
     # created after server start); a successful load caches permanently.
     if _CATALOG_LOADED and _CATALOG_CACHE is not None:
         return _CATALOG_CACHE
-    path = ROOT / "scope-catalog.json"
+    path = CATALOG_PATH
     if not path.exists():
         return {}  # not cached — retry next request
     try:
@@ -407,11 +409,44 @@ async def bdcq_upload(request: Request):
     raw = await request.body()
     if len(raw) > _BDCQ_UPLOAD_MAX_BYTES:
         raise HTTPException(413, "BDCQ payload too large (max 20 MB)")
-    body = json.loads(raw)
-    BDCQ_PATH.parent.mkdir(exist_ok=True)
+    try:
+        body = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(400, f"Body is not valid JSON: {exc}") from exc
+
+    # Two producers post here. The Chrome extension sends the BDCQ document
+    # itself; the browser upload control sends {content: <base64 of the file>}.
+    if isinstance(body, dict) and "domains" not in body and isinstance(body.get("content"), str):
+        import base64
+        try:
+            decoded = base64.b64decode(body["content"], validate=True)
+        except Exception as exc:
+            raise HTTPException(400, "content is not valid base64") from exc
+        if len(decoded) > _BDCQ_UPLOAD_MAX_BYTES:
+            raise HTTPException(413, "BDCQ payload too large (max 20 MB)")
+        try:
+            body = json.loads(decoded.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise HTTPException(
+                400, "Uploaded file is not a BDCQ JSON export (expected bdcq-questions.json)"
+            ) from exc
+
+    # Validate before writing — a bad payload must not replace a good file.
+    domains = body.get("domains") if isinstance(body, dict) else None
+    if not isinstance(domains, list) or not domains:
+        raise HTTPException(
+            400,
+            "Not a BDCQ export — expected a JSON object with a non-empty 'domains' array. "
+            "Upload the bdcq-questions.json produced by the Chrome extension.",
+        )
+
+    total = sum(
+        sum(len(s.get("rows", [])) for s in d.get("sheets", []) if isinstance(s, dict))
+        for d in domains if isinstance(d, dict)
+    )
+    BDCQ_PATH.parent.mkdir(parents=True, exist_ok=True)
     BDCQ_PATH.write_text(json.dumps(body, indent=2, ensure_ascii=False), "utf-8")
-    domains = body.get("domains", [])
-    total   = sum(sum(len(s.get("rows", [])) for s in d.get("sheets", [])) for d in domains)
+    log.info("BDCQ uploaded: %d domains, %d questions → %s", len(domains), total, BDCQ_PATH)
     return {"ok": True, "domainCount": len(domains), "totalQuestions": total}
 
 
