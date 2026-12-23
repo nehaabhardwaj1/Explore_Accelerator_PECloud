@@ -20,6 +20,10 @@ bdcq/bdcq-questions.json
 # Runtime / secrets
 .env
 *.env
+kubeconfig*.yaml
+kubeconfig*.yml
+*-service-key.json
+aicore-*.json
 
 # Generated runtime files
 kdd-cache.json
@@ -36,6 +40,9 @@ kdd/
 
 # Chrome extension source (distributed as zip; source folder excluded)
 SAPDeckAgent-ChromeExtension/
+
+# Claude Code local scratch
+.claude/worktrees/
 
 # OS
 .DS_Store
