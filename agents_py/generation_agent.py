@@ -238,10 +238,13 @@ async def _generate_and_enrich(item: dict, context: dict, past_decisions: list,
     if apps:
         partial  = (" The list above is partial, so a real app may be missing from it."
                     if apps_total else "")
-        app_rule = ('IMPORTANT: When a question names a SAP Fiori app, use one from the released list '
-                    'above, exactly as written there.' + partial + ' If no listed app fits, write the '
-                    'question as "To confirm in workshop: [category] configuration approach" '
-                    '— do NOT invent an app name.')
+        app_rule = ('IMPORTANT: Put the SAP Fiori app name inside the question text itself, copied '
+                    'character for character from the released list above. Naming the app is the '
+                    'point — do NOT paraphrase it or describe what it does instead of naming it. '
+                    'Write "configured in Create Dunning Notices", not "how dunning notices are '
+                    'created".' + partial + ' If no listed app fits a question, write that question as '
+                    '"To confirm in workshop: [category] configuration approach" — do NOT invent an '
+                    'app name.')
     else:
         app_rule = ('IMPORTANT: If the description does not give enough detail to name a real Fiori app, '
                     'write the question as "To confirm in workshop: [category] configuration approach" '
