@@ -185,11 +185,20 @@ say "7/8  Building and pushing the image"
 # given a path like C:/Users/... and reads the drive colon as the pod:path
 # separator — "one of src or dest must be a local file specification". Piping
 # avoids local paths altogether and behaves the same on every platform.
+#
+# MSYS_NO_PATHCONV/MSYS2_ARG_CONV_EXCL stop Git Bash rewriting the paths that are
+# meant for INSIDE the container: without them /busybox/sh is handed to kubectl as
+# C:/Users/.../Git/busybox/sh. They are set per command, not globally, because
+# the local paths elsewhere in this script do need the conversion.
+# The input redirect is handled by the shell, so it is unaffected.
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
 kubectl -n "$NS" exec -i "$BUILD_POD" -- /busybox/sh -c \
   'tar -xf - -C /workspace && ls /workspace/Dockerfile' < "$WORK/context.tar"
 
 # The in-cluster registry is plain HTTP on :5000, so TLS is waived — but only for
 # that host. The base image still comes from Docker Hub over verified TLS.
+# Same Git Bash path-rewriting guard as above: every path here is in-container.
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
 kubectl -n "$NS" exec "$BUILD_POD" -- /kaniko/executor \
   --context=dir:///workspace \
   --dockerfile=/workspace/Dockerfile \
