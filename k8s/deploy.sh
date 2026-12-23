@@ -181,9 +181,12 @@ kubectl -n "$NS" wait --for=condition=Ready "pod/$BUILD_POD" --timeout=300s \
 # ─────────────────────────────────────────────────────────────────────────────
 say "7/8  Building and pushing the image"
 
-kubectl -n "$NS" cp "$WORK/context.tar" "$BUILD_POD:/workspace/context.tar"
-kubectl -n "$NS" exec "$BUILD_POD" -- /busybox/sh -c \
-  'cd /workspace && tar -xf context.tar && rm context.tar && ls Dockerfile'
+# The tar is streamed through exec rather than `kubectl cp`. On Windows, cp is
+# given a path like C:/Users/... and reads the drive colon as the pod:path
+# separator — "one of src or dest must be a local file specification". Piping
+# avoids local paths altogether and behaves the same on every platform.
+kubectl -n "$NS" exec -i "$BUILD_POD" -- /busybox/sh -c \
+  'tar -xf - -C /workspace && ls /workspace/Dockerfile' < "$WORK/context.tar"
 
 # The in-cluster registry is plain HTTP on :5000, so TLS is waived — but only for
 # that host. The base image still comes from Docker Hub over verified TLS.
