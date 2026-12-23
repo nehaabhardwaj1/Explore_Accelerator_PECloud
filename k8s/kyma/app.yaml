@@ -40,6 +40,14 @@ spec:
             # Deployed in this resource group: anthropic--claude-4.5-haiku,
             # anthropic--claude-4.6-sonnet, anthropic--claude-4.8-opus.
             - { name: AICORE_MODEL, value: anthropic--claude-4.5-haiku }
+            # Setu (the brain) — read-only source of SAP for Me content, reached
+            # over MCP. brain-access is the shared read credential the other
+            # consuming agents use; we read it, never modify it. Absent these,
+            # the client stays disabled and the local catalog is used instead.
+            - name: BRAIN_MCP_URL
+              valueFrom: { secretKeyRef: { name: brain-access, key: BRAIN_MCP_URL } }
+            - name: BRAIN_API_KEY
+              valueFrom: { secretKeyRef: { name: brain-access, key: BRAIN_API_KEY } }
           volumeMounts:
             - { name: aicore-key, mountPath: /etc/aicore, readOnly: true }
             - { name: data, mountPath: /data }

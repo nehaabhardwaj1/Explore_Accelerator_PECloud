@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # server.py — Explore Accelerator FastAPI application entry point
 # Routers: routes/kdd.py, routes/catalog.py, bdcq_agent/routes.py, a2a/router.py
+import asyncio
 import json
 import logging
 import re
@@ -48,7 +49,13 @@ async def lifespan(_app: FastAPI):
         log.info("Catalog loaded: %d items", len(cat.get("items", [])))
     else:
         log.warning("scope-catalog.json not found — run Chrome extension to generate it")
+
+    import brain_client
+    log.info("Brain (Setu): %s",
+             "configured" if brain_client.brain_configured()
+             else "not configured — local catalog only")
     yield
+    await brain_client.aclose()
 
 
 app = FastAPI(title="Explore Accelerator — SAP S/4HANA Cloud PE KDD Generator", lifespan=lifespan)
@@ -111,6 +118,51 @@ async def api_me(request: Request):
     """
     from auth import current_user
     return current_user(request)
+
+
+# ── Setu (the brain) ──────────────────────────────────────────────────────────
+
+@app.get("/api/brain/status")
+async def api_brain_status():
+    """Whether the brain is configured and reachable, and what it exposes.
+
+    Read-only. Reports no credential — only whether one is present.
+    """
+    import brain_client
+
+    if not brain_client.brain_configured():
+        return {"configured": False, "reachable": False, "tools": [],
+                "message": "BRAIN_MCP_URL / BRAIN_API_KEY not set — using the local catalog."}
+
+    tools = await brain_client.list_tools()
+    if tools is None:
+        return {"configured": True, "reachable": False, "tools": [],
+                "message": "Configured but unreachable — using the local catalog."}
+    return {"configured": True, "reachable": True,
+            "toolCount": len(tools), "tools": sorted(t.get("name") for t in tools)}
+
+
+@app.get("/api/brain/scope-item/{scope_item_id}")
+async def api_brain_scope_item(scope_item_id: str):
+    """SAP facts the brain holds for one scope item.
+
+    Returns found=false rather than an error when the brain is off or the item
+    is unknown, so the caller can fall back to the local catalog.
+    """
+    import brain_client
+
+    if not brain_client.brain_configured():
+        raise HTTPException(503, "Brain not configured")
+
+    item, deps, proc = await asyncio.gather(
+        brain_client.lookup_scope_item(scope_item_id),
+        brain_client.scope_item_dependencies(scope_item_id),
+        brain_client.scope_item_process(scope_item_id),
+    )
+    if not any((item, deps, proc)):
+        return {"found": False, "scopeItemId": scope_item_id.upper()}
+    return {"found": True, "scopeItemId": scope_item_id.upper(),
+            "item": item, "dependencies": deps, "process": proc}
 
 
 # ── Status endpoint ───────────────────────────────────────────────────────────
