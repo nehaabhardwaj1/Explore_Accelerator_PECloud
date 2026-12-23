@@ -9,12 +9,12 @@ going through SAP AI Core instead of the local Claude CLI.
 |---|---|
 | `kubectl` + `kubectl-oidc_login` | Kyma uses OIDC auth; the plugin is what makes `kubectl` able to log in |
 | Kyma kubeconfig | Download from the Kyma dashboard, then `export KUBECONFIG=<path>` |
-| The **Docker Registry** Kyma module, enabled and Ready | The image is built and stored inside the cluster â€” no external registry, no local Docker |
+| The **Docker Registry** Kyma module, enabled and Ready | The image is built and stored inside the cluster — no external registry, no local Docker |
 | SAP AI Core service key as the `aicore-key` secret | Already present in `s4pc`, shared with `llm-gateway`, `brain` and `user-story-agent` |
 | An orchestration deployment in AI Core | Already present: `d7a005b00314155c`, scenario `orchestration`, resource group `default` |
 | The Claude model deployed in that resource group | `anthropic--claude-4.5-haiku` (default), `anthropic--claude-4.6-sonnet`, `anthropic--claude-4.8-opus` |
 
-Everything in that list is already in place on the `a0967b4` cluster â€” the values
+Everything in that list is already in place on the `a0967b4` cluster — the values
 are baked into `k8s/deployment.yaml`. On a different cluster, substitute your own.
 
 Note that **no container engine is needed on your machine**. The image is built in
@@ -30,8 +30,8 @@ kubectl cluster-info
 The first command opens a browser for the SAP sign-in. Once that completes, the
 token is cached and later commands run without prompting.
 
-Enable the registry module in the Kyma dashboard â€” **Cluster Details â†’ Modules â†’
-Add â†’ docker-registry** â€” and wait for it to report Ready:
+Enable the registry module in the Kyma dashboard — **Cluster Details â†’ Modules â†’
+Add â†’ docker-registry** — and wait for it to report Ready:
 
 ```bash
 kubectl get dockerregistry default -n docker-registry
@@ -47,7 +47,7 @@ The app deploys into **`s4pc`**, alongside `llm-gateway`, `brain`, `ricefw-build
 and `sap-cra`. That namespace already exists and already carries
 `istio-injection: enabled`, which the APIRule needs in order to route to the pod.
 
-It also already holds the `aicore-key` secret â€” the AI Core service-key JSON under
+It also already holds the `aicore-key` secret — the AI Core service-key JSON under
 the key `key.json`. The Deployment mounts it read-only at `/etc/aicore/key.json`
 and sets `AICORE_KEY_FILE` to that path, which is the convention every other
 workload in the namespace follows. `ai_core_client.py` expands the file into the
@@ -60,7 +60,7 @@ variables the SDK reads.
 kubectl get secret aicore-key -n s4pc
 ```
 
-The service key is never committed and never baked into the image â€” it exists
+The service key is never committed and never baked into the image — it exists
 only as that cluster secret.
 
 To deploy into a namespace of your own instead, create it and copy the secret:
@@ -75,7 +75,7 @@ NS=$NS bash k8s/deploy.sh
 
 ## 2. Build and deploy
 
-One command does everything â€” build the image in the cluster, push it to the
+One command does everything — build the image in the cluster, push it to the
 Kyma registry, and roll out the Deployment, Service and APIRule:
 
 ```bash
@@ -85,7 +85,7 @@ bash k8s/deploy.sh
 ### What the script does
 
 1. **Packages the code.** `git archive` makes a `.tar` of the **committed files
-   only**. This is why you must commit before building â€” uncommitted work is not
+   only**. This is why you must commit before building — uncommitted work is not
    in the image, and the script warns you if the tree is dirty.
 2. **Starts a temporary build pod** in the namespace, called
    `build-explore-accelerator` (in `s4pc`). The pod runs
@@ -95,7 +95,7 @@ bash k8s/deploy.sh
    `dockerregistry-config` secret are mounted into it.
 3. **Copies the code into the pod** with `kubectl cp` and unpacks it there.
 4. **Builds and pushes.** Kaniko reads the `Dockerfile`, builds the image, and
-   pushes it to the in-cluster registry at the module's push address â€” typically
+   pushes it to the in-cluster registry at the module's push address — typically
    `dockerregistry.docker-registry.svc.cluster.local:5000/explore-accelerator:latest`.
 5. **Deletes the build pod**, whether the build worked or not.
 6. **Deploys.** The cluster pulls the image from the node-local pull address,
@@ -103,7 +103,7 @@ bash k8s/deploy.sh
 
 `deployment.yaml` holds the image as `__PULL_ADDR__/explore-accelerator:latest`.
 The script substitutes the real address at apply time, because **the pull port is
-assigned per cluster** â€” do not hardcode `32137`. To see your cluster's values:
+assigned per cluster** — do not hardcode `32137`. To see your cluster's values:
 
 ```bash
 kubectl get dockerregistry default -n docker-registry \
@@ -141,7 +141,7 @@ Data dir: /data
 Catalog loaded: <n> items
 ```
 
-If it says `LLM backend: Claude CLI`, the secret is not reaching the pod â€” the app
+If it says `LLM backend: Claude CLI`, the secret is not reaching the pod — the app
 falls back to the CLI when it sees no AI Core credentials, and the CLI does not
 exist in the image. Check the secret name and keys.
 
@@ -162,9 +162,9 @@ Set these on the Deployment's `env:` block.
 | `AICORE_MODEL` | `anthropic--claude-4.5-haiku` | AI Core model name. Others deployed here: `anthropic--claude-4.6-sonnet`, `anthropic--claude-4.8-opus`. |
 | `AICORE_MAX_TOKENS` | `8000` | Per-response cap. KDD generation returns 15 records, so do not set this low. |
 | `AICORE_TEMPERATURE` | `0.2` | Low by design: output is parsed as JSON. |
-| `AICORE_SERVICE_KEY` | â€” | Full service-key JSON, from the secret. |
-| `AICORE_RESOURCE_GROUP` | â€” | AI Core resource group. |
-| `AICORE_ORCHESTRATION_URL` | â€” | Orchestration deployment URL. |
+| `AICORE_KEY_FILE` | `/etc/aicore/key.json` | Mounted AI Core service key, from the `aicore-key` secret. Expanded at startup into the SDK's `AICORE_CLIENT_ID` / `CLIENT_SECRET` / `AUTH_URL` / `BASE_URL`. |
+| `AICORE_RESOURCE_GROUP` | `default` | Resource group holding the orchestration deployment. |
+| `AICORE_ORCHESTRATION_URL` | deployment `d7a005b00314155c` | Generative AI Hub orchestration deployment. |
 
 ## State and the volume
 
@@ -195,14 +195,15 @@ URL is shared beyond a trial.
 | Symptom | Cause |
 |---|---|
 | `Docker Registry module not installed` | Enable the `docker-registry` module in the Kyma dashboard and wait for Ready |
-| `kubectl not found on PATH` | It is at `C:\Program Files\WinGet\Links\kubectl.exe` â€” open a new terminal so PATH refreshes |
+| `kubectl not found on PATH` | It is at `C:\Program Files\WinGet\Links\kubectl.exe` — open a new terminal so PATH refreshes |
 | Build pod stuck `ImagePullBackOff` | The cluster cannot reach `gcr.io`. Check egress, or mirror the kaniko image |
 | Kaniko fails pulling `python:3.12-slim` | The cluster has no outbound access to Docker Hub |
 | `kubectl cp` fails with "tar: not found" | The pod is running the non-`:debug` kaniko image, which has no shell |
 | Pod `ErrImagePull` on `localhost:NNNNN` | Pull address substituted wrongly, or the image push did not finish |
-| `LLM backend: Claude CLI` in logs | AI Core env vars absent â€” secret not mounted or misnamed |
+| Pod healthy and APIRule `Ready`, but every request 503s with `connection timeout` | Missing NetworkPolicy. `s4pc` denies ingress by default — apply `k8s/networkpolicy.yaml` |
+| `LLM backend: Claude CLI` in logs | AI Core env vars absent — secret not mounted or misnamed |
 | `SAP AI Core SDK not installed` | Image built without `sap-ai-sdk-gen`; rebuild |
 | `SAP AI Core auth failed` | Bad service key, wrong resource group, or expired credentials |
 | Generation times out at ~180s | `timeout` missing from the APIRule; it is set to 3600 here |
-| Pod `CrashLoopBackOff` on first boot | Volume not writable â€” check the PVC bound and the `fsGroup`/permissions |
+| Pod `CrashLoopBackOff` on first boot | Volume not writable — check the PVC bound and the `fsGroup`/permissions |
 | Saved projects vanish after redeploy | Running without the PVC, or the claim was recreated |
