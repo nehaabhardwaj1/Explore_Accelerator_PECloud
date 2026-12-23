@@ -198,14 +198,24 @@ kubectl -n "$NS" exec -i "$BUILD_POD" -- /busybox/sh -c \
 # The in-cluster registry is plain HTTP on :5000, so TLS is waived — but only for
 # that host. The base image still comes from Docker Hub over verified TLS.
 # Same Git Bash path-rewriting guard as above: every path here is in-container.
-MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
-kubectl -n "$NS" exec "$BUILD_POD" -- /kaniko/executor \
-  --context=dir:///workspace \
-  --dockerfile=/workspace/Dockerfile \
-  --destination="${PUSH_ADDR}/${APP}:latest" \
-  --insecure-registry="${PUSH_ADDR}" \
-  --skip-tls-verify-registry="${PUSH_ADDR}" \
-  --single-snapshot
+#
+# Two images from the one context: the app, and the approuter that fronts it.
+build_image() {
+  local dockerfile="$1" tag="$2"
+  echo "--- building ${tag} from ${dockerfile} ---"
+  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
+  kubectl -n "$NS" exec "$BUILD_POD" -- /kaniko/executor \
+    --context=dir:///workspace \
+    --dockerfile="/workspace/${dockerfile}" \
+    --destination="${PUSH_ADDR}/${tag}:latest" \
+    --insecure-registry="${PUSH_ADDR}" \
+    --skip-tls-verify-registry="${PUSH_ADDR}" \
+    --single-snapshot \
+    --cleanup
+}
+
+build_image Dockerfile           "${APP}"
+build_image Dockerfile.approuter "${APP}-approuter"
 
 # ─────────────────────────────────────────────────────────────────────────────
 say "8/8  Deploying"
@@ -217,15 +227,29 @@ fi
 
 # The pull address carries a per-cluster port, so the manifest keeps a
 # placeholder and it is substituted here.
+# XSUAA first: the approuter will not start without its binding secret.
+sed "s|namespace: s4pc|namespace: $NS|" k8s/xsuaa.yaml | kubectl apply -f -
+echo "waiting for the XSUAA binding secret…"
+for _ in $(seq 1 60); do
+  kubectl -n "$NS" get secret explore-accelerator-xsuaa-binding >/dev/null 2>&1 && break
+  sleep 5
+done
+kubectl -n "$NS" get secret explore-accelerator-xsuaa-binding >/dev/null 2>&1 \
+  || die "XSUAA binding secret never appeared after 5 minutes. Check it with:
+       kubectl -n $NS get serviceinstance,servicebinding | grep explore-accelerator"
+
 sed "s|__PULL_ADDR__|${PULL_ADDR}|g" k8s/deployment.yaml | kubectl apply -f -
+sed -e "s|__PULL_ADDR__|${PULL_ADDR}|g" -e "s|namespace: s4pc|namespace: $NS|" \
+  k8s/approuter.yaml | kubectl apply -f -
 kubectl apply -f k8s/apirule.yaml
-# Required: the namespace has a default-deny-ingress policy, so without this the
-# pod is healthy and the APIRule Ready, yet every request times out.
+# Required: the namespace has a default-deny-ingress policy, so without these the
+# pods are healthy and the APIRule Ready, yet every request times out.
 sed "s|namespace: s4pc|namespace: $NS|" k8s/networkpolicy.yaml | kubectl apply -f -
 
 # The tag does not change between builds, so force a fresh pull.
-kubectl -n "$NS" rollout restart deployment/"$APP"
-kubectl -n "$NS" rollout status  deployment/"$APP" --timeout=600s
+kubectl -n "$NS" rollout restart deployment/"$APP" deployment/"${APP}-approuter"
+kubectl -n "$NS" rollout status  deployment/"$APP"              --timeout=600s
+kubectl -n "$NS" rollout status  deployment/"${APP}-approuter"  --timeout=600s
 
 # The APIRule host is fully qualified, matching the other rules on this cluster.
 HOST=$(kubectl -n "$NS" get apirule "$APP" -o jsonpath='{.spec.hosts[0]}' 2>/dev/null || true)

@@ -8,10 +8,13 @@ spec:
   # the kyma-system/kyma-gateway wildcard: *.a0967b4.kyma.ondemand.com
   hosts:
     - explore-accelerator.a0967b4.kyma.ondemand.com
+  # Points at the approuter, not the app. noAuth below is correct: the APIRule
+  # does not authenticate — the approuter does, against XSUAA. The app itself is
+  # unreachable from here (see networkpolicy.yaml).
   service:
-    name: explore-accelerator
+    name: explore-accelerator-approuter
     namespace: s4pc
-    port: 80
+    port: 5000
   gateway: kyma-system/kyma-gateway
   rules:
     - path: /*
@@ -19,6 +22,6 @@ spec:
       # KDD generation streams over SSE and runs ~70s per scope item, so a batch
       # of five exceeds the 180s default. Well inside the 3900s ceiling.
       timeout: 3600
-      # WARNING: noAuth exposes this publicly and the app has no login of its own.
-      # Before any non-trial use, replace with a jwt handler — see k8s/README.md.
+      # Authentication happens one hop later, in the approuter (XSUAA, scope
+      # $XSAPPNAME.Consultant). The A2A routes are exempt there by design.
       noAuth: true
