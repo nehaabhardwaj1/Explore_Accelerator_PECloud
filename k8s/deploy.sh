@@ -1,35 +1,29 @@
 #!/usr/bin/env bash
 #
-# deploy.sh — build and deploy the Explore Accelerator to SAP BTP Kyma.
+# deploy.sh — bash equivalent of sections 3 and 4 of the Kyma Agent Deployment
+# Runbook, for anyone not working in PowerShell. It does exactly what these do:
 #
-# No local Docker needed. The image is built inside the cluster by kaniko and
-# pushed to the Kyma Docker Registry module, which the cluster then pulls from.
+#   .\k8s\build-image.ps1 -Name explore-accelerator           -Namespace s4pc
+#   .\k8s\build-image.ps1 -Name explore-accelerator-approuter -Namespace s4pc -Tree HEAD:k8s/approuter
+#   kubectl apply -f k8s/kyma/xsuaa.yaml
+#   kubectl -n s4pc wait --for=condition=Ready serviceinstance/... servicebinding/... --timeout=300s
+#   kubectl apply -f k8s/kyma/app.yaml -f k8s/kyma/approuter.yaml
+#   kubectl -n s4pc rollout status deploy/... --timeout=300s
 #
-#   Usage:  bash k8s/deploy.sh
-#
-#   Run it from the repo root, with a Kyma kubeconfig active:
-#     export KUBECONFIG=~/.kube/kyma-config.yaml
-#
-# Prerequisites, checked below and reported if missing:
-#   - kubectl on PATH, with a working cluster login
-#   - the Docker Registry module enabled in the Kyma dashboard
-#   - the aicore-credentials secret created (see k8s/README.md)
+#   Usage:  export KUBECONFIG=~/.kube/kyma-config.yaml && bash k8s/deploy.sh
 #
 set -euo pipefail
 
-# Deploys alongside llm-gateway, brain and the other agents, which is also where
-# the shared aicore-key secret lives.
 NS=${NS:-s4pc}
 APP=explore-accelerator
-BUILD_POD="build-${APP}"
+DOMAIN=a0967b4.kyma.ondemand.com
 KANIKO_IMAGE="gcr.io/kaniko-project/executor:debug"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
+BUILD_POD=""
 
 cleanup() {
-  # The build pod is deleted whether the build worked or not, so a failed run
-  # never leaves a pod holding cluster resources.
-  kubectl -n "$NS" delete pod "$BUILD_POD" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  [ -n "$BUILD_POD" ] && kubectl -n "$NS" delete pod "$BUILD_POD" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -38,126 +32,55 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
 # ─────────────────────────────────────────────────────────────────────────────
-say "1/8  Preflight"
+say "1/5  Preflight"
 
 command -v kubectl >/dev/null 2>&1 || die "kubectl not found on PATH.
        It is installed at 'C:\\Program Files\\WinGet\\Links\\kubectl.exe'.
        Open a NEW terminal so PATH picks it up, then re-run."
-
 kubectl version --request-timeout=30s >/dev/null 2>&1 \
-  || die "Cannot reach the cluster. Check KUBECONFIG is set and that the
-       browser sign-in completed:  kubectl cluster-info"
+  || die "Cannot reach the cluster. Check KUBECONFIG and that the browser
+       sign-in completed:  kubectl cluster-info"
 
 cd "$REPO_ROOT"
-git rev-parse --verify HEAD >/dev/null 2>&1 || die "Not a git repository."
 
-# git archive packages COMMITTED files only — anything uncommitted will not be
-# in the image. Warn loudly rather than silently shipping stale code.
+# Runbook prerequisites.
+kubectl -n "$NS" get secret aicore-key            >/dev/null 2>&1 || die "secret aicore-key missing in $NS"
+kubectl -n "$NS" get secret dockerregistry-config >/dev/null 2>&1 || die "secret dockerregistry-config missing in $NS"
+kubectl get crd serviceinstances.services.cloud.sap.com >/dev/null 2>&1 || die "SAP BTP Operator CRDs missing"
+kubectl get crd apirules.gateway.kyma-project.io        >/dev/null 2>&1 || die "APIRule CRD missing"
+
+# git archive takes COMMITTED files only.
 if ! git diff-index --quiet HEAD -- 2>/dev/null; then
-  printf '\033[33mWARNING: you have uncommitted changes. They will NOT be in the image.\033[0m\n'
+  printf '\033[33mWARNING: uncommitted changes will NOT be in the image.\033[0m\n'
   git status --short
   read -r -p "Continue with the last commit anyway? [y/N] " ans
   [[ "$ans" == "y" || "$ans" == "Y" ]] || die "Aborted. Commit your changes first."
 fi
-echo "Building from commit: $(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
+echo "building from: $(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
+
+PUSH_ADDR=$(kubectl get dockerregistry default -n docker-registry \
+  -o jsonpath='{.status.internalAccess.pushAddress}{.status.pushAddress}' 2>/dev/null)
+[ -n "$PUSH_ADDR" ] || die "docker-registry module not Ready. Enable it in the Kyma dashboard."
+echo "registry: $PUSH_ADDR"
 
 # ─────────────────────────────────────────────────────────────────────────────
-say "2/8  Reading the Docker Registry module"
+say "2/5  Building the images"
 
-kubectl get dockerregistry default -n docker-registry >/dev/null 2>&1 \
-  || die "Docker Registry module not installed.
-       Kyma dashboard -> Cluster Details -> Modules -> Add -> docker-registry
-       Then wait for it to report Ready and re-run."
-
-STATE=$(kubectl get dockerregistry default -n docker-registry -o jsonpath='{.status.state}')
-[ "$STATE" = "Ready" ] || die "Docker Registry module state is '$STATE', not Ready."
-
-# Both addresses are assigned per cluster — the node pull port in particular is
-# not fixed, so they are read here rather than hardcoded anywhere.
-#
-# Newer module versions nest these under status.internalAccess; older ones put
-# them directly on status. Try both rather than pinning to one shape.
-reg_addr() {
-  kubectl get dockerregistry default -n docker-registry \
-    -o jsonpath="{.status.internalAccess.$1}{.status.$1}" 2>/dev/null
-}
-PUSH_ADDR=$(reg_addr pushAddress)
-PULL_ADDR=$(reg_addr pullAddress)
-[ -n "$PUSH_ADDR" ] && [ -n "$PULL_ADDR" ] || die "Registry addresses missing from the DockerRegistry status.
-       Inspect it with:  kubectl get dockerregistry default -n docker-registry -o yaml"
-echo "push: $PUSH_ADDR"
-echo "pull: $PULL_ADDR"
-
-# ─────────────────────────────────────────────────────────────────────────────
-say "3/8  Namespace"
-
-# s4pc already exists and carries istio-injection. Only create one if the target
-# namespace is missing, which happens when NS is overridden to something new.
-if kubectl get ns "$NS" >/dev/null 2>&1; then
-  INJ=$(kubectl get ns "$NS" -o jsonpath='{.metadata.labels.istio-injection}')
-  echo "namespace $NS exists (istio-injection=${INJ:-none})"
-  [ "$INJ" = "enabled" ] || printf '\033[33mWARNING: istio-injection is not enabled — the APIRule cannot route to the pod.\033[0m\n'
-else
-  sed "s|name: explore-accelerator|name: $NS|" k8s/namespace.yaml | kubectl apply -f -
-fi
-
-# ─────────────────────────────────────────────────────────────────────────────
-say "4/8  Registry credentials for kaniko"
-
-# The module creates dockerregistry-config in every namespace. Its key layout is
-# not documented, so handle both shapes and normalise to a config.json that
-# kaniko reads from /kaniko/.docker.
-kubectl -n "$NS" get secret dockerregistry-config >/dev/null 2>&1 \
-  || die "Secret 'dockerregistry-config' not found in namespace $NS.
-       The Docker Registry module should create it automatically — check the
-       module is Ready, then re-run."
-
-SECRET_KEYS=$(kubectl -n "$NS" get secret dockerregistry-config \
-  -o go-template='{{range $k, $v := .data}}{{$k}}{{"\n"}}{{end}}')
-
-if grep -qx '\.dockerconfigjson' <<<"$SECRET_KEYS"; then
-  kubectl -n "$NS" get secret dockerregistry-config \
-    -o jsonpath='{.data.\.dockerconfigjson}' | base64 -d > "$WORK/config.json"
-elif grep -qx 'username' <<<"$SECRET_KEYS" && grep -qx 'password' <<<"$SECRET_KEYS"; then
-  U=$(kubectl -n "$NS" get secret dockerregistry-config -o jsonpath='{.data.username}' | base64 -d)
-  P=$(kubectl -n "$NS" get secret dockerregistry-config -o jsonpath='{.data.password}' | base64 -d)
-  AUTH=$(printf '%s:%s' "$U" "$P" | base64 -w0 2>/dev/null || printf '%s:%s' "$U" "$P" | base64)
-  printf '{"auths":{"%s":{"auth":"%s"}}}' "$PUSH_ADDR" "$AUTH" > "$WORK/config.json"
-else
-  die "Unrecognised dockerregistry-config layout. Keys found:
-$SECRET_KEYS"
-fi
-
-kubectl -n "$NS" create secret generic kaniko-docker-config \
-  --from-file=config.json="$WORK/config.json" \
-  --dry-run=client -o yaml | kubectl apply -f -
-
-# ─────────────────────────────────────────────────────────────────────────────
-say "5/8  Packaging the build context"
-
-# Committed files only. .dockerignore still applies — kaniko honours it — so the
-# chrome-extension zip, batch files and k8s manifests stay out of the image.
-git archive --format=tar HEAD -o "$WORK/context.tar"
-echo "context: $(du -h "$WORK/context.tar" | cut -f1)"
-
-# ─────────────────────────────────────────────────────────────────────────────
-say "6/8  Building and pushing the images"
-
-# One pod per image, deliberately. Kaniko unpacks the base image over the
-# container's own filesystem, so /workspace does not survive a build — a second
-# build in the same pod fails with 'chdir to cwd ("/workspace")'. A fresh pod per
-# image is the supported way to build more than one.
+# One pod per image: kaniko unpacks the base image over the container's own
+# filesystem, so /workspace does not survive a build.
 build_image() {
-  local dockerfile="$1" tag="$2"
+  local name="$1" tree="$2"
+  BUILD_POD="build-${name}"
   echo
-  echo "--- ${tag}  (${dockerfile}) ---"
+  echo "--- ${name}  (${tree}) ---"
+
+  git archive --format=tar "$tree" -o "$WORK/context.tar"
 
   kubectl -n "$NS" delete pod "$BUILD_POD" --ignore-not-found --wait=true >/dev/null 2>&1 || true
 
-  # The :debug tag is required: it ships busybox, so the shell and tar below
-  # exist. The plain executor image is distroless and has neither. The Istio
-  # sidecar is disabled — it would intercept the registry push and keep the pod
-  # from ever terminating cleanly.
+  # The :debug tag ships busybox, so the shell and tar below exist; the plain
+  # executor image is distroless. The Istio sidecar is disabled — it would
+  # intercept the registry push and keep the pod from terminating.
   kubectl -n "$NS" apply -f - <<EOF
 apiVersion: v1
 kind: Pod
@@ -178,96 +101,87 @@ spec:
         requests: {cpu: 500m, memory: 1Gi}
         limits:   {cpu: "2",  memory: 4Gi}
   volumes:
+    # The module's own secret, remapped: it stores credentials under
+    # .dockerconfigjson, and kaniko reads /kaniko/.docker/config.json.
     - name: docker-config
       secret:
-        secretName: kaniko-docker-config
+        secretName: dockerregistry-config
+        items:
+          - key: .dockerconfigjson
+            path: config.json
 EOF
 
   kubectl -n "$NS" wait --for=condition=Ready "pod/$BUILD_POD" --timeout=300s \
-    || die "Build pod never became ready. Inspect it:
-       kubectl -n $NS describe pod $BUILD_POD"
+    || die "Build pod never became ready: kubectl -n $NS describe pod $BUILD_POD"
 
-  # The tar is streamed through exec rather than `kubectl cp`. On Windows, cp is
-  # given a path like C:/Users/... and reads the drive colon as the pod:path
-  # separator — "one of src or dest must be a local file specification". Piping
-  # avoids local paths altogether and behaves the same on every platform.
-  #
-  # MSYS_NO_PATHCONV/MSYS2_ARG_CONV_EXCL stop Git Bash rewriting the paths meant
-  # for INSIDE the container: without them /busybox/sh is handed to kubectl as
-  # C:/Users/.../Git/busybox/sh. Set per command, not globally, because the local
-  # paths elsewhere in this script do need the conversion. The input redirect is
-  # handled by the shell, so it is unaffected.
+  # Streamed through exec rather than `kubectl cp`: on Windows cp is handed a
+  # path like C:/Users/... and reads the drive colon as its pod:path separator.
+  # MSYS_NO_PATHCONV stops Git Bash rewriting the in-container paths; it is set
+  # per command because local paths elsewhere here do need the conversion.
   MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
   kubectl -n "$NS" exec -i "$BUILD_POD" -- /busybox/sh -c \
-    "tar -xf - -C /workspace && ls /workspace/${dockerfile}" < "$WORK/context.tar"
+    'tar -xf - -C /workspace && ls /workspace/Dockerfile' < "$WORK/context.tar"
 
-  # The in-cluster registry is plain HTTP on :5000, so TLS is waived — but only
-  # for that host. The base image still comes from Docker Hub over verified TLS.
-  # No --cleanup: it wipes the filesystem the build is running from.
+  # TLS waived for the in-cluster registry only; the base image still comes from
+  # Docker Hub over verified TLS. No --cleanup: it wipes the build filesystem.
   MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
   kubectl -n "$NS" exec "$BUILD_POD" -- /kaniko/executor \
     --context=dir:///workspace \
-    --dockerfile="/workspace/${dockerfile}" \
-    --destination="${PUSH_ADDR}/${tag}:latest" \
+    --dockerfile=/workspace/Dockerfile \
+    --destination="${PUSH_ADDR}/${name}:latest" \
     --insecure-registry="${PUSH_ADDR}" \
     --skip-tls-verify-registry="${PUSH_ADDR}" \
     --single-snapshot
+
+  kubectl -n "$NS" delete pod "$BUILD_POD" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  BUILD_POD=""
+  echo "Built and pushed: ${PUSH_ADDR}/${name}:latest"
 }
 
-build_image Dockerfile           "${APP}"
-build_image Dockerfile.approuter "${APP}-approuter"
+build_image "$APP"             HEAD
+build_image "${APP}-approuter" HEAD:k8s/approuter
 
 # ─────────────────────────────────────────────────────────────────────────────
-say "7/8  Images pushed"
-echo "  ${PUSH_ADDR}/${APP}:latest"
-echo "  ${PUSH_ADDR}/${APP}-approuter:latest"
+say "3/5  XSUAA"
+
+# First: the approuter will not start without its binding secret.
+sed "s|namespace: s4pc|namespace: $NS|" k8s/kyma/xsuaa.yaml | kubectl apply -f -
+kubectl -n "$NS" wait --for=condition=Ready \
+  "serviceinstance/${APP}-xsuaa" "servicebinding/${APP}-xsuaa" --timeout=300s \
+  || die "XSUAA did not become Ready. Inspect it:
+       kubectl -n $NS describe serviceinstance ${APP}-xsuaa"
 
 # ─────────────────────────────────────────────────────────────────────────────
-say "8/8  Deploying"
+say "4/5  App and approuter"
 
-if ! kubectl -n "$NS" get secret aicore-key >/dev/null 2>&1; then
-  printf '\033[33mWARNING: secret "aicore-key" is missing — the app will start but every\033[0m\n'
-  printf '\033[33m         KDD generation will fail. See k8s/README.md.\033[0m\n'
+sed "s|namespace: s4pc|namespace: $NS|" k8s/kyma/app.yaml       | kubectl apply -f -
+sed "s|namespace: s4pc|namespace: $NS|" k8s/kyma/approuter.yaml | kubectl apply -f -
+
+# The pre-approuter APIRule was named after the app and claimed the same host as
+# the new one. Two rules on one host conflict, so retire it. Ours only — nothing
+# belonging to another agent is touched.
+if kubectl -n "$NS" get apirule "$APP" >/dev/null 2>&1; then
+  echo "removing the superseded APIRule ${APP} (replaced by ${APP}-approuter)"
+  kubectl -n "$NS" delete apirule "$APP"
 fi
-
-# The pull address carries a per-cluster port, so the manifest keeps a
-# placeholder and it is substituted here.
-# XSUAA first: the approuter will not start without its binding secret.
-sed "s|namespace: s4pc|namespace: $NS|" k8s/xsuaa.yaml | kubectl apply -f -
-echo "waiting for the XSUAA binding secret…"
-for _ in $(seq 1 60); do
-  kubectl -n "$NS" get secret explore-accelerator-xsuaa-binding >/dev/null 2>&1 && break
-  sleep 5
-done
-kubectl -n "$NS" get secret explore-accelerator-xsuaa-binding >/dev/null 2>&1 \
-  || die "XSUAA binding secret never appeared after 5 minutes. Check it with:
-       kubectl -n $NS get serviceinstance,servicebinding | grep explore-accelerator"
-
-sed "s|__PULL_ADDR__|${PULL_ADDR}|g" k8s/deployment.yaml | kubectl apply -f -
-sed -e "s|__PULL_ADDR__|${PULL_ADDR}|g" -e "s|namespace: s4pc|namespace: $NS|" \
-  k8s/approuter.yaml | kubectl apply -f -
-kubectl apply -f k8s/apirule.yaml
-# Required: the namespace has a default-deny-ingress policy, so without these the
-# pods are healthy and the APIRule Ready, yet every request times out.
-sed "s|namespace: s4pc|namespace: $NS|" k8s/networkpolicy.yaml | kubectl apply -f -
 
 # The tag does not change between builds, so force a fresh pull.
-kubectl -n "$NS" rollout restart deployment/"$APP" deployment/"${APP}-approuter"
-kubectl -n "$NS" rollout status  deployment/"$APP"              --timeout=600s
-kubectl -n "$NS" rollout status  deployment/"${APP}-approuter"  --timeout=600s
+kubectl -n "$NS" rollout restart deploy/"$APP" deploy/"${APP}-approuter"
+kubectl -n "$NS" rollout status  deploy/"$APP"              --timeout=300s
+kubectl -n "$NS" rollout status  deploy/"${APP}-approuter"  --timeout=300s
 
-# The APIRule host is fully qualified, matching the other rules on this cluster.
-HOST=$(kubectl -n "$NS" get apirule "$APP" -o jsonpath='{.spec.hosts[0]}' 2>/dev/null || true)
-STATE=$(kubectl -n "$NS" get apirule "$APP" -o jsonpath='{.status.state}' 2>/dev/null || true)
+# ─────────────────────────────────────────────────────────────────────────────
+say "5/5  Verify"
 
-say "Done"
 kubectl -n "$NS" get pods -l app="$APP"
-if [ -n "$HOST" ]; then
-  echo
-  echo "URL:      https://${HOST}"
-  echo "APIRule:  ${STATE:-pending}"
-fi
+kubectl -n "$NS" get pods -l app="${APP}-approuter"
 echo
-echo "Confirm the LLM backend:"
-echo "  kubectl -n $NS logs deployment/$APP | grep 'LLM backend'"
-echo "  (expect: 'LLM backend: SAP AI Core' — 'Claude CLI' means the secret is not wired)"
+echo "APIRule: $(kubectl -n "$NS" get apirule "${APP}-approuter" -o jsonpath='{.status.state}')"
+echo
+URL="https://${APP}.${DOMAIN}/${APP}/"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 45 "$URL" || echo "---")
+echo "GET $URL  ->  HTTP $CODE   (302 = redirect to the XSUAA login, which is correct)"
+echo
+echo "Still to do by hand:"
+echo "  BTP cockpit -> Security -> Users: assign role collection Z_ExploreAccelerator_User"
+echo "  Until then a successful login still returns 403."

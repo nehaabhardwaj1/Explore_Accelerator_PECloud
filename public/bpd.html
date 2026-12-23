@@ -1366,7 +1366,7 @@ Return exactly this JSON structure:
 
 Start with { end with }. No other text.`;
 
-      fetch("/api/bpd/autofill", {
+      fetch("api/bpd/autofill", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: extractPrompt, max_tokens: 500 })
       }).then(r => r.json()).then(d => {
@@ -1452,7 +1452,7 @@ Start with { end with }. No other text.`;
 
   // Call AI helper — proxied through server
   function callAI(prompt, tokens) {
-    return fetch("/api/bpd/proxy", {
+    return fetch("api/bpd/proxy", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt, max_tokens: tokens })
     }).then(r => r.json()).then(d => {

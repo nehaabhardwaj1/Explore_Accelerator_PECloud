@@ -2,6 +2,7 @@
 import asyncio
 import io
 import json
+import logging
 import time
 from datetime import date, datetime
 from typing import AsyncGenerator
@@ -13,6 +14,8 @@ from .deps import (
     CACHE_PATH, append_run_log, get_past_decisions, kdd_data_path, load_cache, load_catalog,
     slugify, spawn_claude, sse,
 )
+
+log = logging.getLogger("accelerator")
 
 router = APIRouter(prefix="/api/kdd")
 
@@ -28,8 +31,17 @@ async def kdd_generate(request: Request):
     client_region   = (body.get("clientRegion") or "").strip()
     start_time = time.monotonic()
 
+    # Identity comes from the JWT the approuter forwards; attribution only, so a
+    # local run without a token simply logs the anonymous user.
+    from auth import current_user
+    user = current_user(request)
+
     if not scope_ids:
         raise HTTPException(400, "scopeIds required")
+
+    log.info("KDD generation requested by %s (%s) — %d scope item(s) for %s / %s",
+             user["display_name"], user["email"] or "no email",
+             len(scope_ids), client or "no client", project or "no project")
 
     cat     = load_catalog()
     cat_map = {(i.get("id") or "").upper(): i for i in cat.get("items", [])}

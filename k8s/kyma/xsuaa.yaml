@@ -1,0 +1,31 @@
+# XSUAA instance and binding for the Explore Accelerator.
+#
+# The approuter authenticates users against this; the app itself has no login and
+# is reachable only from the approuter (NetworkPolicy in app.yaml).
+#
+# Creating the instance creates the role collection but assigns it to nobody.
+# Until Z_ExploreAccelerator_User is assigned in BTP cockpit (Security -> Users),
+# a user who signs in successfully still gets 403 from the approuter.
+apiVersion: services.cloud.sap.com/v1
+kind: ServiceInstance
+metadata: { namespace: s4pc, name: explore-accelerator-xsuaa }
+spec:
+  serviceOfferingName: xsuaa
+  servicePlanName: application
+  externalName: explore-accelerator-xsuaa
+  parameters:
+    xsappname: explore-accelerator
+    tenant-mode: dedicated
+    scopes: [{ name: "$XSAPPNAME.User", description: "Use explore-accelerator" }]
+    role-templates: [{ name: User, scope-references: ["$XSAPPNAME.User"] }]
+    role-collections: [{ name: Z_ExploreAccelerator_User, role-template-references: ["$XSAPPNAME.User"] }]
+    oauth2-configuration:
+      credential-types: [binding-secret]
+      token-validity: 3600
+      # Must match the agent's host, or login fails with a redirect_uri error.
+      redirect-uris: ["https://explore-accelerator.a0967b4.kyma.ondemand.com/**"]
+---
+apiVersion: services.cloud.sap.com/v1
+kind: ServiceBinding
+metadata: { namespace: s4pc, name: explore-accelerator-xsuaa }
+spec: { serviceInstanceName: explore-accelerator-xsuaa, secretName: explore-accelerator-xsuaa }

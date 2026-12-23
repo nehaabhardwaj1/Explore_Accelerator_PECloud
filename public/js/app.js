@@ -99,8 +99,8 @@ const modName = r => (r && r.l1) || MODULE_NAMES[r && r.module] || (r && r.modul
 // ── HOME page ─────────────────────────────────────────────────────────────────
 async function pagHome() {
   const [s, lib] = await Promise.all([
-    api.get("/api/status"),
-    api.get("/api/decisions/summary").catch(() => ({ total: 0, scopeItems: 0, projects: 0, byFitGap: { Fit: 0, "Partial Fit": 0, Gap: 0 } }))
+    api.get("api/status"),
+    api.get("api/decisions/summary").catch(() => ({ total: 0, scopeItems: 0, projects: 0, byFitGap: { Fit: 0, "Partial Fit": 0, Gap: 0 } }))
   ]);
 
   const outdatedAlert = s.catalogOutdated
@@ -204,7 +204,7 @@ function agentCard(step, name, desc, status, tag, onclick) {
 // ── FIT-TO-STANDARD DECK page ─────────────────────────────────────────────────
 async function pagF2SDeck() {
   let lobs = [];
-  try { lobs = await api.get("/api/catalog/lobs"); } catch (_) {}
+  try { lobs = await api.get("api/catalog/lobs"); } catch (_) {}
   const lobOptions = lobs.map(l =>
     `<option value="${escHtml(l.name)}">${escHtml(l.name)} (${l.count})</option>`
   ).join("");
@@ -370,7 +370,7 @@ function bindF2SDeck() {
   let _currentRelease = "";
   (async () => {
     try {
-      const r = await api.get("/api/f2s/current-release");
+      const r = await api.get("api/f2s/current-release");
       _currentRelease = r.code;
       const el = document.getElementById("f2s-release-display");
       if (el) el.value = `${r.code} (${r.label})`;
@@ -383,7 +383,7 @@ function bindF2SDeck() {
   // ── Check KDD cache status ──────────────────────────────────────────────────
   (async () => {
     try {
-      const s = await api.get("/api/status");
+      const s = await api.get("api/status");
       const el = document.getElementById("f2s-cache-warn");
       if (el && !s.cacheReady) {
         el.innerHTML = `
@@ -438,7 +438,7 @@ function bindF2SDeck() {
     if (!lob) { el.innerHTML = ""; return; }
     el.innerHTML = `<div class="loader" style="padding:8px"><div class="spinner"></div></div>`;
     try {
-      const items = await api.get(`/api/catalog/lob/${encodeURIComponent(lob)}`);
+      const items = await api.get(`api/catalog/lob/${encodeURIComponent(lob)}`);
       if (!items.length) {
         el.innerHTML = `<div style="padding:8px;color:var(--muted);font-size:12px">No items</div>`;
         return;
@@ -481,7 +481,7 @@ function bindF2SDeck() {
     }
     el.innerHTML = `<div class="loader" style="padding:12px"><div class="spinner"></div> Checking coverage…</div>`;
     try {
-      const r = await api.post("/api/f2s/preview", { scopeIds });
+      const r = await api.post("api/f2s/preview", { scopeIds });
       if (!r.ok) { el.innerHTML = ""; return; }
 
       const rows = r.scopes.map(s => {
@@ -666,7 +666,7 @@ function bindF2SDeck() {
         workshopDate: wsDate, brandColor: color,
         customerProcessOwner: owner, countries, release, scopeIds,
       };
-      const r = await api.post("/api/f2s/generate-deck", payload);
+      const r = await api.post("api/f2s/generate-deck", payload);
 
       clearInterval(_timerInterval);
       const wallSec = ((Date.now() - _genStart) / 1000).toFixed(1);
@@ -727,7 +727,7 @@ function bindF2SDeck() {
 
 // ── CATALOG page ──────────────────────────────────────────────────────────────
 async function pagCatalog() {
-  const lobs = await api.get("/api/catalog/lobs");
+  const lobs = await api.get("api/catalog/lobs");
   const lobList = lobs.map(l =>
     `<button class="lob-btn" data-lob="${l.name}" onclick="selectLOB('${encodeURIComponent(l.name)}')">
       ${l.name}
@@ -760,7 +760,7 @@ function bindCatalog() {
     document.querySelectorAll(".lob-btn").forEach(b => b.classList.toggle("selected", b.dataset.lob === lob));
     const el  = document.getElementById("lob-items");
     el.innerHTML = `<div class="loader"><div class="spinner"></div> Loading ${escHtml(lob)}…</div>`;
-    const items = await api.get(`/api/catalog/lob/${encodeURIComponent(lob)}`);
+    const items = await api.get(`api/catalog/lob/${encodeURIComponent(lob)}`);
     el.innerHTML = `
       <div class="section-divider">${escHtml(lob)} — ${items.length} items</div>
       <div class="card" style="padding:0;overflow:hidden">
@@ -782,7 +782,7 @@ function bindCatalog() {
   window.doCatSearch = async (q) => {
     const el = document.getElementById("search-results");
     if (!q.trim()) { el.innerHTML = ""; return; }
-    const results = await api.get(`/api/catalog/search?q=${encodeURIComponent(q)}`);
+    const results = await api.get(`api/catalog/search?q=${encodeURIComponent(q)}`);
     if (!results.length) { el.innerHTML = `<div class="alert alert-info">No results for &ldquo;${escHtml(q)}&rdquo;</div>`; return; }
     el.innerHTML = `
       <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px">
@@ -802,7 +802,7 @@ function bindCatalog() {
   };
 
   window.showItemDetail = async (id) => {
-    const item = await api.get(`/api/catalog/item/${id}`);
+    const item = await api.get(`api/catalog/item/${id}`);
     const prev = document.getElementById("item-detail");
     if (prev) prev.remove();
     const div = document.createElement("div");
@@ -829,8 +829,8 @@ function bindCatalog() {
 // ── KDD GENERATOR page ────────────────────────────────────────────────────────
 async function pagKDD() {
   const [lobs, countryMap] = await Promise.all([
-    api.get("/api/catalog/lobs"),
-    api.get("/api/catalog/country-map"),
+    api.get("api/catalog/lobs"),
+    api.get("api/catalog/country-map"),
   ]);
   const lobOpts    = lobs.map(l => `<option value="${l.name}">${l.name} (${l.count})</option>`).join("");
   const regionOpts = Object.keys(countryMap).map(r => `<option value="${r}">${r}</option>`).join("");
@@ -967,7 +967,7 @@ function bindKDD() {
     const label = _kddCountry || _kddRegion;
     try {
       const q   = _kddCountry ? `country=${encodeURIComponent(_kddCountry)}` : `region=${encodeURIComponent(_kddRegion)}`;
-      const res = await api.get(`/api/catalog/country-stats?${q}`);
+      const res = await api.get(`api/catalog/country-stats?${q}`);
       el.textContent = `${res.available} of ${res.total} scope items available for ${label}`;
     } catch (_) {
       el.textContent = `Filtering by: ${label}`;
@@ -978,7 +978,7 @@ function bindKDD() {
     const lobEl = document.getElementById("kdd-lob");
     if (!lobEl) return;
     const currentLob = lobEl.value;
-    let url = "/api/catalog/lobs";
+    let url = "api/catalog/lobs";
     if (_kddCountry)     url += `?country=${encodeURIComponent(_kddCountry)}`;
     else if (_kddRegion) url += `?region=${encodeURIComponent(_kddRegion)}`;
     try {
@@ -1027,7 +1027,7 @@ function bindKDD() {
     const errs = [];
     for (const id of ids) {
       if (_kddSelected.has(id)) continue;
-      const item = await api.get(`/api/catalog/item/${id}`);
+      const item = await api.get(`api/catalog/item/${id}`);
       if (item.error) { errs.push(id); continue; }
       _kddSelected.set(id, item);
     }
@@ -1053,7 +1053,7 @@ function bindKDD() {
     const lastToken = val.split(/[\s,]+/).pop().trim();
     if (lastToken.length < 1) { hideAC(); return; }
     _acTimer = setTimeout(async () => {
-      const results = await api.get(`/api/catalog/search?q=${encodeURIComponent(lastToken)}`);
+      const results = await api.get(`api/catalog/search?q=${encodeURIComponent(lastToken)}`);
       if (!results || !results.length) { hideAC(); return; }
       _acDrop.innerHTML = results.slice(0, 8).map(p => `
         <div class="ac-item" onmousedown="kddAcPick('${p.id}')">
@@ -1086,7 +1086,7 @@ function bindKDD() {
     const el    = document.getElementById("kdd-item-list");
     el.style.display = "block";
     el.innerHTML = `<div class="loader" style="padding:12px 14px"><div class="spinner"></div> Loading ${lob}…</div>`;
-    const items = await api.get(`/api/catalog/lob/${encodeURIComponent(lob)}`);
+    const items = await api.get(`api/catalog/lob/${encodeURIComponent(lob)}`);
     _kddAllItems = items;
     renderItemList(items);
   };
@@ -1138,7 +1138,7 @@ function bindKDD() {
 
     try {
       const sid = sessionId || await _resolveSessionId();
-      const data = await api.get(`/api/kdd/data?session_id=${encodeURIComponent(sid)}`);
+      const data = await api.get(`api/kdd/data?session_id=${encodeURIComponent(sid)}`);
       if (data.error) {
         log(`<div style="font-size:13px;color:var(--danger);padding:4px 0">⚠️ ${data.error}</div>`);
         return;
@@ -1153,7 +1153,7 @@ function bindKDD() {
         <span>🔍 Starting quality review for ${data.rows.length} questions…</span>
       </div>`);
 
-      const response = await fetch("/api/kdd/critique", {
+      const response = await fetch("api/kdd/critique", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rows: data.rows })
@@ -1275,7 +1275,7 @@ function bindKDD() {
     // Server sends text/event-stream over the POST response body.
     // We read it chunk-by-chunk and parse events as they arrive.
     try {
-      const response = await fetch("/api/kdd/generate", {
+      const response = await fetch("api/kdd/generate", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ client, project, scopeIds: ids, mode,
@@ -1433,7 +1433,7 @@ function bindKDD() {
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-primary" onclick="navigate('editor')">✎ Open in KDD Editor</button>
-              <a href="/api/output/download/${encodeURIComponent(filename)}" class="btn btn-outline" download>⬇ Download Excel</a>
+              <a href="api/output/download/${encodeURIComponent(filename)}" class="btn btn-outline" download>⬇ Download Excel</a>
               <button class="btn btn-outline" onclick="navigate('output')">↓ All Output Files</button>
             </div>` : ""}
         </div>
@@ -1473,7 +1473,7 @@ function bindKDD() {
         <span class="text-muted text-sm" style="margin-left:auto">retrying Claude…</span>`;
     }
     try {
-      const response = await fetch(`/api/kdd/retry/${encodeURIComponent(id)}`, { method: "POST" });
+      const response = await fetch(`api/kdd/retry/${encodeURIComponent(id)}`, { method: "POST" });
       const reader   = response.body.getReader();
       const decoder  = new TextDecoder();
       let buf = "";
@@ -1603,7 +1603,7 @@ async function pagReference() {
 
 // ── OUTPUT page ───────────────────────────────────────────────────────────────
 async function pagOutput() {
-  const data = await api.get("/api/output");
+  const data = await api.get("api/output");
   const files  = Array.isArray(data.files) ? data.files : [];
   const folder = data.folder || "output/";
 
@@ -1631,7 +1631,7 @@ async function pagOutput() {
           <td style="white-space:nowrap">${date}</td>
           <td style="white-space:nowrap">
             <div style="display:flex;gap:6px">
-              <a href="/api/output/download/${enc}" class="btn btn-sm btn-outline" download>⬇ Download</a>
+              <a href="api/output/download/${enc}" class="btn btn-sm btn-outline" download>⬇ Download</a>
               <button class="btn btn-sm" style="color:var(--danger);border:1px solid var(--danger);background:#fff;padding:5px 10px;border-radius:6px;font-size:12px;font-weight:600"
                 onclick="deleteFile('${enc}', '${escHtml(f.name || '')}')">🗑 Delete</button>
             </div>
@@ -1690,7 +1690,7 @@ async function pagOutput() {
 function bindOutput() {
   window.deleteFile = async (enc, name) => {
     if (!confirm(`Delete "${name}"?\n\nkdd-data.json will not be affected.`)) return;
-    const res = await fetch(`/api/output/${enc}`, { method: "DELETE" });
+    const res = await fetch(`api/output/${enc}`, { method: "DELETE" });
     const data = await res.json();
     if (data.ok) {
       const row = document.getElementById(`row-${enc}`);
@@ -1717,7 +1717,7 @@ function bindOutput() {
     const rows = document.querySelectorAll("#output-body tr[id]").length;
     if (!rows) return;
     if (!confirm(`Delete all ${rows} Excel file${rows !== 1 ? "s" : ""}?\n\nkdd-data.json will not be affected.`)) return;
-    const res  = await fetch("/api/output", { method: "DELETE" });
+    const res  = await fetch("api/output", { method: "DELETE" });
     const data = await res.json();
     if (data.ok) {
       document.getElementById("output-body").innerHTML =
@@ -1746,7 +1746,7 @@ function bindOutput() {
       ⏳ Building full cache Excel — 9,855 KDDs across 657 scope items. This takes ~10 seconds…
     </div>`;
     try {
-      const res  = await fetch("/api/kdd/export-full-cache", { method: "POST",
+      const res  = await fetch("api/kdd/export-full-cache", { method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ client: "All Scope Items", project: "Full Cache" })
       });
@@ -1755,7 +1755,7 @@ function bindOutput() {
         const enc = encodeURIComponent(data.filename);
         msg.innerHTML = `<div class="alert alert-success" style="margin-bottom:12px">
           ✅ Full cache exported — <strong>${data.rows} KDDs</strong> across <strong>${data.scopeItems} scope items</strong>.
-          &nbsp;<a href="/api/output/download/${enc}" class="btn btn-sm btn-outline" download style="margin-left:8px">⬇ Download ${data.filename}</a>
+          &nbsp;<a href="api/output/download/${enc}" class="btn btn-sm btn-outline" download style="margin-left:8px">⬇ Download ${data.filename}</a>
         </div>`;
         // Add file to table
         navigate("output");
@@ -1773,8 +1773,8 @@ function bindOutput() {
 
 // ── SETTINGS page ─────────────────────────────────────────────────────────────
 async function pagSettings() {
-  const s    = await api.get("/api/status");
-  const info = await api.get("/api/catalog/info");
+  const s    = await api.get("api/status");
+  const info = await api.get("api/catalog/info");
 
   const loadedAt = info.extractedAt
     ? new Date(info.extractedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
@@ -1891,7 +1891,7 @@ function bindSettings() {
     el.innerHTML  = "";
 
     try {
-      const response = await fetch("/api/catalog/reload", { method: "POST" });
+      const response = await fetch("api/catalog/reload", { method: "POST" });
       const reader   = response.body.getReader();
       const decoder  = new TextDecoder();
       let buf = "";
@@ -1955,7 +1955,7 @@ function bindSettings() {
     }
 
     resultEl.innerHTML = `<div class="text-muted text-sm"><div class="spinner" style="width:13px;height:13px;display:inline-block;margin-right:6px"></div> Uploading…</div>`;
-    const res = await api.post("/api/catalog/upload", data);
+    const res = await api.post("api/catalog/upload", data);
     if (res.ok) {
       resultEl.innerHTML = `<div class="alert alert-success">
         ✅ Catalog updated — <strong>${res.processes} processes</strong> · version <strong>${res.version}</strong><br>
@@ -1971,7 +1971,7 @@ function bindSettings() {
   window.clearCatalog = async () => {
     if (!confirm("This will remove scope-catalog.json (a backup copy is kept).\n\nYou will need to reload from SAP for Me before generating KDDs.\n\nContinue?")) return;
     const el  = document.getElementById("reload-result");
-    const res = await api.post("/api/catalog/clear", {});
+    const res = await api.post("api/catalog/clear", {});
     if (res.ok) {
       el.innerHTML = `<div class="alert alert-warning">
         🗑 Catalog cleared${res.backup ? ` (backup saved as <code>${res.backup}</code>)` : ""}.<br>
@@ -1990,7 +1990,7 @@ function bindSettings() {
     const el  = document.getElementById("cache-result");
     btn.disabled = true;
     btn.innerHTML = `<div class="spinner" style="width:14px;height:14px;display:inline-block;margin-right:5px"></div> Building…`;
-    const res = await api.post("/api/cache/rebuild", {});
+    const res = await api.post("api/cache/rebuild", {});
     btn.disabled  = false;
     btn.innerHTML = "🔄 Rebuild Cache Only";
     el.innerHTML  = res.ok
@@ -2001,7 +2001,7 @@ function bindSettings() {
   // ── Poll for new catalog every 8s (file watcher sets a flag on server) ──
   const poller = setInterval(async () => {
     if (document.getElementById("reload-btn")) {
-      const s = await api.get("/api/status").catch(() => null);
+      const s = await api.get("api/status").catch(() => null);
       if (s && s.catalogChanged) {
         const banner = document.querySelector(".alert-info");
         if (!banner) {
@@ -2024,7 +2024,7 @@ async function pagGapAnalysis() {
   let data;
   try {
     const sid = await _resolveSessionId();
-    data = await api.get(`/api/kdd/data?session_id=${encodeURIComponent(sid)}`);
+    data = await api.get(`api/kdd/data?session_id=${encodeURIComponent(sid)}`);
   } catch (e) { data = { error: e.message }; }
 
   if (data.error) {
@@ -2591,7 +2591,7 @@ function bindGapAnalysis() {
 
     try {
       const sid = await _resolveSessionId();
-      const resp = await fetch(`/api/kdd/gap-analysis?session_id=${encodeURIComponent(sid)}`, {
+      const resp = await fetch(`api/kdd/gap-analysis?session_id=${encodeURIComponent(sid)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}"
@@ -2738,7 +2738,7 @@ async function _resolveSessionId() {
   if (window._lastKddSessionId) return window._lastKddSessionId;
   // No in-memory or localStorage session — ask the server for the latest saved session
   try {
-    const s = await api.get("/api/kdd/sessions");
+    const s = await api.get("api/kdd/sessions");
     if (s.sessions && s.sessions.length) {
       const latest = s.sessions[0].sessionId;
       window._lastKddSessionId = latest;
@@ -2753,7 +2753,7 @@ async function pagEditor() {
   let data;
   try {
     const sid = await _resolveSessionId();
-    data = await api.get(`/api/kdd/data?session_id=${encodeURIComponent(sid)}`);
+    data = await api.get(`api/kdd/data?session_id=${encodeURIComponent(sid)}`);
   } catch (e) {
     data = { error: e.message };
   }
@@ -3209,7 +3209,7 @@ function bindEditor() {
 
     try {
       const sid = window._lastKddSessionId || localStorage.getItem("kddSessionId") || "default";
-      const res = await fetch(`/api/kdd/wricef?session_id=${encodeURIComponent(sid)}`, { method: "POST" });
+      const res = await fetch(`api/kdd/wricef?session_id=${encodeURIComponent(sid)}`, { method: "POST" });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: res.statusText }));
         throw new Error(err.detail || "Export failed");
@@ -3247,7 +3247,7 @@ function bindEditor() {
     if (header && header.nextSibling) header.parentNode.insertBefore(panel, header.nextSibling);
     else document.getElementById("app").prepend(panel);
 
-    const { projects } = await api.get("/api/projects").catch(() => ({ projects: [] }));
+    const { projects } = await api.get("api/projects").catch(() => ({ projects: [] }));
     const list = document.getElementById("proj-list");
     if (!list) return;
 
@@ -3288,7 +3288,7 @@ function bindEditor() {
 
   window.loadProject = async (slug) => {
     if (!confirm("Load this project? Any unsaved changes to the current project will be lost.")) return;
-    const data = await api.post("/api/projects/load", { slug });
+    const data = await api.post("api/projects/load", { slug });
     if (data.ok) {
       // Update the active session so the editor loads the right project
       window._lastKddSessionId = data.sessionId;
@@ -3305,7 +3305,7 @@ function bindEditor() {
     if (!confirm(`Delete "${label}"?\n\nThis removes it from the project list. Current active data is not affected.`)) return;
     const row = document.getElementById(`proj-row-${slug}`);
     if (row) row.style.opacity = "0.4";
-    const data = await fetch(`/api/projects/${encodeURIComponent(slug)}`, { method: "DELETE" }).then(r => r.json());
+    const data = await fetch(`api/projects/${encodeURIComponent(slug)}`, { method: "DELETE" }).then(r => r.json());
     if (data.ok) {
       if (row) row.remove();
     } else {
@@ -3337,8 +3337,8 @@ function bindEditor() {
     try {
       const sid = await _resolveSessionId();
       const [data, lobs] = await Promise.all([
-        api.get(`/api/kdd/data?session_id=${encodeURIComponent(sid)}`),
-        api.get("/api/catalog/lobs").catch(() => [])
+        api.get(`api/kdd/data?session_id=${encodeURIComponent(sid)}`),
+        api.get("api/catalog/lobs").catch(() => [])
       ]);
       _rows = data.rows || [];
       _meta = data.meta || {};
@@ -3766,7 +3766,7 @@ function bindEditor() {
   // The server injects these into future Claude prompts for the same scope item.
   async function saveToLibrary(row) {
     try {
-      const res  = await fetch("/api/decisions", {
+      const res  = await fetch("api/decisions", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3890,7 +3890,7 @@ function bindEditor() {
     if (ind) { ind.className = "save-indicator saving"; ind.textContent = "⟳ Saving…"; }
     try {
       const sid = await _resolveSessionId();
-      const res = await fetch(`/api/kdd/editor?session_id=${encodeURIComponent(sid)}`, {
+      const res = await fetch(`api/kdd/editor?session_id=${encodeURIComponent(sid)}`, {
         method:  "PUT",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ rows: _rows, meta: _meta })
@@ -3921,7 +3921,7 @@ function bindEditor() {
 
     try {
       const sid  = await _resolveSessionId();
-      const res  = await fetch(`/api/kdd/export?session_id=${encodeURIComponent(sid)}`, {
+      const res  = await fetch(`api/kdd/export?session_id=${encodeURIComponent(sid)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({})
@@ -3931,7 +3931,7 @@ function bindEditor() {
         el.innerHTML = `
           <div class="alert alert-success" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
             <span>✅ <strong>${data.filename}</strong> ready</span>
-            <a href="/api/output/download/${encodeURIComponent(data.filename)}"
+            <a href="api/output/download/${encodeURIComponent(data.filename)}"
                class="btn btn-primary btn-sm" download>⬇ Download</a>
           </div>`;
       } else {
@@ -3954,7 +3954,7 @@ function bindEditor() {
     _meta.readyAt     = new Date().toISOString();
 
     await window.saveEdits();
-    const res = await fetch("/api/kdd/export", { method: "POST" });
+    const res = await fetch("api/kdd/export", { method: "POST" });
     const data = await res.json();
 
     const el = document.getElementById("export-result");
@@ -3968,7 +3968,7 @@ function bindEditor() {
             flagged as ready — Workshop Prep skill will pick it up automatically when available.
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <a href="/api/output/download/${encodeURIComponent(data.filename)}"
+            <a href="api/output/download/${encodeURIComponent(data.filename)}"
                class="btn btn-primary btn-sm" download>⬇ Download Final Excel</a>
             <button class="btn btn-outline btn-sm" onclick="navigate('output')">↓ Output Files</button>
           </div>
@@ -4138,7 +4138,7 @@ function bindEditor() {
     };
 
     try {
-      const response = await fetch("/api/kdd/critique", {
+      const response = await fetch("api/kdd/critique", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ rows: _rows })
@@ -4217,7 +4217,7 @@ function bindEditor() {
     btn.textContent = "⏳ Asking Claude…";
 
     try {
-      const res = await api.post("/api/kdd/suggest", {
+      const res = await api.post("api/kdd/suggest", {
         designQuestion: r.designQuestion, scopeItemId: r.scopeItemId,
         scopeItemName:  r.scopeItemName,  fitGap:       r.fitGap,
         rationale:      r.rationale,      notes:        r.notes,
@@ -4272,12 +4272,12 @@ function bindEditor() {
     btn.textContent = "⏳ Building PPT…";
     try {
       const sid = await _resolveSessionId();
-      const res = await api.post(`/api/kdd/ppt?session_id=${encodeURIComponent(sid)}`, {});
+      const res = await api.post(`api/kdd/ppt?session_id=${encodeURIComponent(sid)}`, {});
       if (res.ok && res.filename) {
         showToast("📊 PPT ready: " + res.filename);
         btn.textContent = "⬇ Download PPT";
         btn.disabled = false;
-        btn.onclick = () => { window.location.href = `/api/output/download/${encodeURIComponent(res.filename)}`; };
+        btn.onclick = () => { window.location.href = `api/output/download/${encodeURIComponent(res.filename)}`; };
       } else {
         throw new Error(res.error || "PPT build failed");
       }
@@ -4399,7 +4399,7 @@ function bindEditor() {
     btn.textContent = "⏳ Asking Claude…";
 
     try {
-      const res = await api.post("/api/kdd/suggest", {
+      const res = await api.post("api/kdd/suggest", {
         designQuestion: r.designQuestion, scopeItemId: r.scopeItemId,
         scopeItemName:  r.scopeItemName,  fitGap:       r.fitGap,
         rationale:      r.rationale,      notes:        r.notes,
@@ -4451,9 +4451,9 @@ async function pagDecisionLibrary(activeSlug) {
   // Pick up tab state set by dlSwitchClient (survives navigate() re-render)
   if (activeSlug === undefined) activeSlug = window._dlActiveSlug || "";
   const [clients, lib, data] = await Promise.all([
-    api.get("/api/decisions/clients").catch(() => ({ clients: [] })),
-    api.get(`/api/decisions/summary${activeSlug ? `?clientSlug=${encodeURIComponent(activeSlug)}` : ""}`).catch(() => ({ total: 0, scopeItems: 0, projects: 0, byFitGap: { Fit: 0, "Partial Fit": 0, Gap: 0 }, scopeBreakdown: [] })),
-    api.get(`/api/decisions${activeSlug ? `?clientSlug=${encodeURIComponent(activeSlug)}` : ""}`).catch(() => ({ decisions: [], total: 0 }))
+    api.get("api/decisions/clients").catch(() => ({ clients: [] })),
+    api.get(`api/decisions/summary${activeSlug ? `?clientSlug=${encodeURIComponent(activeSlug)}` : ""}`).catch(() => ({ total: 0, scopeItems: 0, projects: 0, byFitGap: { Fit: 0, "Partial Fit": 0, Gap: 0 }, scopeBreakdown: [] })),
+    api.get(`api/decisions${activeSlug ? `?clientSlug=${encodeURIComponent(activeSlug)}` : ""}`).catch(() => ({ decisions: [], total: 0 }))
   ]);
   const clientList  = (clients && clients.clients) || [];
   // Normalise — old server may return array directly instead of {decisions:[]}
@@ -4675,7 +4675,7 @@ function bindDecisionLibrary() {
     if (q)               params.set("q",           q);
     if (scope)           params.set("scopeItemId",  scope);
     if (_activeSlug)     params.set("clientSlug",   _activeSlug);
-    const url = `/api/decisions?${params.toString()}`;
+    const url = `api/decisions?${params.toString()}`;
 
     try {
       const data = await api.get(url);
@@ -4699,7 +4699,7 @@ function bindDecisionLibrary() {
     if (btn)      { btn.disabled = true;      btn.textContent = "⏳ Syncing…"; }
     if (emptyBtn) { emptyBtn.disabled = true; emptyBtn.textContent = "⏳ Syncing…"; }
     try {
-      const data = await api.post("/api/decisions/sync", {});
+      const data = await api.post("api/decisions/sync", {});
       if (data.ok) {
         const text = data.message || `Synced ${data.synced} decisions.`;
         if (msg) { msg.style.color = "var(--success)"; msg.textContent = `✅ ${text}`; }
@@ -4722,7 +4722,7 @@ function bindDecisionLibrary() {
   window.dlExport = () => {
     const params = _activeSlug ? `?clientSlug=${encodeURIComponent(_activeSlug)}` : "";
     const label  = _activeSlug || "all-clients";
-    api.get(`/api/decisions${params}`).then(data => {
+    api.get(`api/decisions${params}`).then(data => {
       const blob = new Blob([JSON.stringify(data.decisions, null, 2)], { type: "application/json" });
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement("a");
@@ -4740,7 +4740,7 @@ function bindDecisionLibrary() {
     if (!confirm(`⚠ This will permanently delete ${scope}.\n\nThis cannot be undone. Continue?`)) return;
     const params = _activeSlug ? `?clientSlug=${encodeURIComponent(_activeSlug)}` : "";
     try {
-      const data = await fetch(`/api/decisions${params}`, { method: "DELETE" }).then(r => r.json());
+      const data = await fetch(`api/decisions${params}`, { method: "DELETE" }).then(r => r.json());
       if (data.ok) {
         window._dlActiveSlug = "";
         navigate("decision-library");
@@ -4759,7 +4759,7 @@ function bindDecisionLibrary() {
 // This page is purely for visibility — no writes happen here.
 
 async function pagMCPServer() {
-  const cfg = await api.get("/api/mcp/config").catch(() => null);
+  const cfg = await api.get("api/mcp/config").catch(() => null);
   if (!cfg) return `<div class="alert alert-danger">Could not load MCP config</div>`;
 
   const ok = cfg.settingsFound && cfg.mcpServerFound;
@@ -4913,7 +4913,7 @@ function bindMCPServer() {
     if (resultEl) resultEl.style.display = "none";
 
     try {
-      const data = await api.post("/api/mcp/invoke", { tool: _currentTool, args });
+      const data = await api.post("api/mcp/invoke", { tool: _currentTool, args });
       if (resultEl) {
         resultEl.textContent     = JSON.stringify(data.result, null, 2);
         resultEl.style.display   = "block";
@@ -4933,7 +4933,7 @@ function bindMCPServer() {
 
 // ── BDCQ Agent page ───────────────────────────────────────────────────────────
 async function pagBDCQ() {
-  const s = await api.get("/api/bdcq/status").catch(() => ({ found: false }));
+  const s = await api.get("api/bdcq/status").catch(() => ({ found: false }));
 
   // ── Source strip (slim when loaded, upload zone when not) ──────────────────
   const sourceCard = s.found
@@ -5336,7 +5336,7 @@ function bindBDCQ() {
     reader.onload = async e => {
       const base64 = btoa(String.fromCharCode(...new Uint8Array(e.target.result)));
       try {
-        const r = await api.post("/api/bdcq/upload", { content: base64 });
+        const r = await api.post("api/bdcq/upload", { content: base64 });
         if (r.ok) {
           // Reload to refresh status card and column list
           navigate("bdcq-agent");
@@ -5614,7 +5614,7 @@ function bindBDCQ() {
     const badge    = document.getElementById("bdcq-grounding-badge");
     const enrichEl = document.getElementById("bdcq-grounding-enrich-status");
     try {
-      const g = await api.get("/api/bdcq/grounding");
+      const g = await api.get("api/bdcq/grounding");
       if (!g.exists || !g.files.length) {
         if (preview)  preview.innerHTML  = `<div style="font-size:13px;color:var(--text-muted);padding:12px 0">No grounding files uploaded yet. Drop an Excel above to get started.</div>`;
         if (badge)    badge.style.display = "none";
@@ -5697,7 +5697,7 @@ function bindBDCQ() {
     }
 
     try {
-      const r = await api.post("/api/bdcq/upload-grounding", { files });
+      const r = await api.post("api/bdcq/upload-grounding", { files });
       if (r.ok) {
         const totalRows = (r.saved || []).reduce((s, f) => s + f.totalRows, 0);
         if (statusEl) statusEl.innerHTML = `<div style="font-size:13px;color:#34d399;padding:8px 0">
@@ -5726,7 +5726,7 @@ function bindBDCQ() {
     if (!confirm(`Remove this grounding file?`)) return;
     if (btn) { btn.disabled = true; btn.textContent = "Removing…"; }
     try {
-      await api.delete(`/api/bdcq/grounding/${encodeURIComponent(slug)}`);
+      await api.delete(`api/bdcq/grounding/${encodeURIComponent(slug)}`);
       await bdcqGroundingRefresh();
     } catch (e) {
       if (btn) { btn.disabled = false; btn.textContent = "🗑 Remove"; }
@@ -5738,7 +5738,7 @@ function bindBDCQ() {
     if (!confirm("Remove all grounding files? Claude will no longer use them for enrichment.")) return;
     const statusEl = document.getElementById("bdcq-grounding-status");
     try {
-      await api.delete("/api/bdcq/grounding");
+      await api.delete("api/bdcq/grounding");
       if (statusEl) statusEl.innerHTML = `<div style="font-size:13px;color:var(--text-muted);padding:8px 0">All grounding files removed.</div>`;
       await bdcqGroundingRefresh();
     } catch (e) {
@@ -5759,7 +5759,7 @@ function bindBDCQ() {
     try {
       const form = new FormData();
       form.append("file", file);
-      const r = await fetch("/api/bdcq/dda-extract", { method: "POST", body: form });
+      const r = await fetch("api/bdcq/dda-extract", { method: "POST", body: form });
       const data = await r.json();
       if (!r.ok) throw new Error(data.detail || "Extract failed");
 
@@ -5797,7 +5797,7 @@ function bindBDCQ() {
     if (resultEl) resultEl.innerHTML = `<span style="font-size:12px;color:var(--text-muted)">Looking up…</span>`;
     const ids = scopeRaw.split(/[,;\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
     try {
-      const r = await api.get(`/api/bdcq/scope-lookup?ids=${ids.join(",")}`);
+      const r = await api.get(`api/bdcq/scope-lookup?ids=${ids.join(",")}`);
       if (r.error) {
         if (resultEl) resultEl.innerHTML = `<span style="color:#f87171;font-size:12px">${r.error}</span>`;
         return;
@@ -5862,7 +5862,7 @@ function bindBDCQ() {
     if (resultEl) resultEl.innerHTML = `<div class="alert alert-info">Loading questions…</div>`;
 
     try {
-      const r = await api.post("/api/bdcq/preview", { scopeIds, selectedDomains, selectedColumns, countries });
+      const r = await api.post("api/bdcq/preview", { scopeIds, selectedDomains, selectedColumns, countries });
       if (!r.ok) {
         if (resultEl) resultEl.innerHTML = `<div class="alert alert-warning">Error: ${r.error || "unknown"}</div>`;
         return;
@@ -6226,7 +6226,7 @@ function bindBDCQ() {
 
     try {
       for (const domain of domains) {
-        const r = await api.post("/api/bdcq/ai-local-questions", { domain, countries, industry });
+        const r = await api.post("api/bdcq/ai-local-questions", { domain, countries, industry });
         if (!r.ok) throw new Error(r.error || "Unknown error");
 
         // Inject rows into editor state — align with regular row schema
@@ -6359,7 +6359,7 @@ function bindBDCQ() {
     // Fire all batches simultaneously — time = max(slowest batch) not sum of all
     await Promise.all(allBatches.map(async ({ domain, batch }) => {
       try {
-        const r = await api.post("/api/bdcq/enrich", {
+        const r = await api.post("api/bdcq/enrich", {
           domain, questionCol,
           rows:     batch.map(e => e.row),
           country:  enrichCountries,
@@ -6443,7 +6443,7 @@ function bindBDCQ() {
       const clientLogo        = window._bdcqLogos?.client  || null;
       const partnerLogo       = window._bdcqLogos?.partner || null;
       const selectedCountries = [...document.querySelectorAll(".bdcq-enrich-country:checked")].map(cb => cb.value);
-      const r = await api.post("/api/bdcq/export-editor", { filename, rows, columns, clientName, overviewText, clientLogo, partnerLogo, selectedCountries });
+      const r = await api.post("api/bdcq/export-editor", { filename, rows, columns, clientName, overviewText, clientLogo, partnerLogo, selectedCountries });
       if (r.ok) {
         // Show download toast — visible regardless of which tab is active
         const toast = document.createElement("div");
@@ -6458,7 +6458,7 @@ function bindBDCQ() {
           <span style="font-size:18px">✅</span>
           <div>
             <div style="font-weight:600;margin-bottom:4px">Excel ready — ${r.rowCount} rows</div>
-            <a href="/api/output/download/${encodeURIComponent(r.filename)}"
+            <a href="api/output/download/${encodeURIComponent(r.filename)}"
                style="color:#818cf8;font-size:12px;text-decoration:underline" download>
               ⬇ Download ${r.filename}
             </a>
@@ -6527,7 +6527,7 @@ function bindBDCQ() {
     if (resultEl) resultEl.innerHTML = `<div class="alert alert-info">Generating Excel…</div>`;
 
     try {
-      const r = await api.post("/api/bdcq/generate", {
+      const r = await api.post("api/bdcq/generate", {
         filename,
         scopeIds,
         selectedDomains,
@@ -6544,7 +6544,7 @@ function bindBDCQ() {
         if (resultEl) resultEl.innerHTML = `
           <div class="alert alert-success">
             Generated &mdash; ${r.rowCount.toLocaleString()} rows &nbsp;
-            <a href="/api/output/download/${encodeURIComponent(r.filename)}"
+            <a href="api/output/download/${encodeURIComponent(r.filename)}"
                style="color:var(--accent);font-weight:600;text-decoration:underline"
                download>Download ${r.filename}</a>
           </div>`;
@@ -6939,7 +6939,7 @@ async function _bpdAutoFill() {
 Description: "${shortDesc.replace(/"/g,'\\"').replace(/\n/g,' ')}"
 Return exactly: {"projectName":"short 2-5 word project name","client":"company name","module":"pick exactly one of: Sales & Distribution, Finance & Controlling, Sourcing & Procurement, Manufacturing, Asset Management, Supply Chain, Human Resources, Professional Services, Customer Service, R&D & Engineering, Cross-Functional","inScope":"comma-separated key processes (max 8)","stakeholders":"comma-separated roles (max 6)","integrations":"comma-separated external systems or empty"}
 Start with { end with }.`;
-    const resp = await fetch("/api/bpd/autofill", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({prompt,max_tokens:400}) });
+    const resp = await fetch("api/bpd/autofill", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({prompt,max_tokens:400}) });
     const d = await resp.json();
     const raw = (d.content||[]).map(c=>c.text||"").join("").trim().replace(/^```[a-z]*\n?/,"").replace(/\n?```$/,"").trim();
     const meta = _bpdSafeJSON(raw);
@@ -6982,7 +6982,7 @@ async function _bpdAutoMatch() {
   if (!list) return;
   list.innerHTML = `<div style="color:var(--text-muted);font-size:12px;text-align:center;padding:16px 0;display:flex;align-items:center;justify-content:center;gap:8px"><span style="width:12px;height:12px;border:2px solid var(--accent);border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;display:inline-block"></span>Matching against SAP catalog&#8230;</div>`;
   try {
-    const resp = await fetch("/api/bpd/match", {
+    const resp = await fetch("api/bpd/match", {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({module, description: desc.slice(0, 600)})
     });
@@ -7013,7 +7013,7 @@ window.bpdSearchScope = async function(val) {
   }
   list.innerHTML = `<div style="color:var(--text-muted);font-size:12px;text-align:center;padding:12px 0">Searching&#8230;</div>`;
   try {
-    const resp = await fetch("/api/bpd/match", {
+    const resp = await fetch("api/bpd/match", {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({module, description: desc.slice(0,300), keywords: val.trim().split(/\s+/)})
     });
@@ -7419,7 +7419,7 @@ window.bpdGenerate = async function() {
 
   async function callAI(prompt, maxTokens) {
     const signal = window._bpd.abortCtrl?.signal;
-    const resp = await fetch("/api/bpd/proxy", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,max_tokens:maxTokens||4096}), signal});
+    const resp = await fetch("api/bpd/proxy", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,max_tokens:maxTokens||4096}), signal});
     const d = await resp.json();
     if(d.error) throw new Error(d.error);
     if(!resp.ok) throw new Error(d.detail || `Server error ${resp.status}`);
@@ -7433,7 +7433,7 @@ window.bpdGenerate = async function() {
     // ── Catalog-grounded path ────────────────────────────────────────────────
     try {
       setProgress(8);
-      const ctxResp = await fetch("/api/bpd/catalog-context", {
+      const ctxResp = await fetch("api/bpd/catalog-context", {
         method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({ process_ids: selectedIds, module: f.module })
       });
@@ -8037,7 +8037,7 @@ window.bpdExportPPTX = function() {
   const tryBuild=()=>{ _bpdBuildPPTX().catch(e=>alert("PPT Error: "+e.message)); };
   if(window.PptxGenJS){tryBuild();return;}
   const CDNS=[
-    "/js/pptxgen.bundle.js",
+    "js/pptxgen.bundle.js",
     "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js",
     "https://cdnjs.cloudflare.com/ajax/libs/pptxgenjs/3.12.0/pptxgen.bundle.js",
     "https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js",

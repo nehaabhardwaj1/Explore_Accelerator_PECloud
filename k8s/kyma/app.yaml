@@ -1,0 +1,66 @@
+# The Explore Accelerator itself. No login of its own — the approuter in front of
+# it does that, and the NetworkPolicy at the bottom means nothing else can reach it.
+#
+# Generated Excel/PPTX, the decisions library and saved projects live on the PVC,
+# so this is a stateful agent: ReadWriteOnce + Recreate + replicas 1.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { namespace: s4pc, name: explore-accelerator-data }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { namespace: s4pc, name: explore-accelerator, labels: { app: explore-accelerator } }
+spec:
+  replicas: 1
+  # The claim is ReadWriteOnce, so two pods could not both mount it.
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: explore-accelerator } }
+  template:
+    metadata: { labels: { app: explore-accelerator } }
+    spec:
+      imagePullSecrets: [{ name: dockerregistry-config }]
+      # fsGroup makes the mounted PVC and the aicore-key secret readable/writable
+      # for UID 1000. The injected Istio sidecar sets its own UID, so pod-level
+      # runAsUser here does not affect it.
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000 }
+      containers:
+        - name: app
+          image: localhost:32137/explore-accelerator:latest
+          imagePullPolicy: Always
+          ports: [{ containerPort: 3000 }]
+          env:
+            - { name: DATA_DIR, value: /data }
+            - { name: AICORE_KEY_FILE, value: /etc/aicore/key.json }
+            - { name: AICORE_RESOURCE_GROUP, value: default }
+            # Orchestration deployment d7a005b00314155c, scenario "orchestration".
+            - { name: AICORE_ORCHESTRATION_URL, value: "https://api.ai.prod.eu-central-1.aws.ml.hana.ondemand.com/v2/inference/deployments/d7a005b00314155c" }
+            # Deployed in this resource group: anthropic--claude-4.5-haiku,
+            # anthropic--claude-4.6-sonnet, anthropic--claude-4.8-opus.
+            - { name: AICORE_MODEL, value: anthropic--claude-4.5-haiku }
+          volumeMounts:
+            - { name: aicore-key, mountPath: /etc/aicore, readOnly: true }
+            - { name: data, mountPath: /data }
+          # Generous startup: the catalog is parsed and the volume seeded on first boot.
+          startupProbe: { httpGet: { path: /health, port: 3000 }, periodSeconds: 5, failureThreshold: 30 }
+          readinessProbe: { httpGet: { path: /health, port: 3000 }, initialDelaySeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 3000 }, initialDelaySeconds: 15, periodSeconds: 20 }
+          resources: { requests: { cpu: 250m, memory: 512Mi }, limits: { cpu: "1", memory: 2Gi } }
+      volumes:
+        - { name: aicore-key, secret: { secretName: aicore-key, defaultMode: 288 } }   # 0440, readable via fsGroup
+        - { name: data, persistentVolumeClaim: { claimName: explore-accelerator-data } }
+---
+apiVersion: v1
+kind: Service
+metadata: { namespace: s4pc, name: explore-accelerator }
+spec: { selector: { app: explore-accelerator }, ports: [{ port: 3000, targetPort: 3000 }] }
+---
+apiVersion: networking.k8s.io/v1      # only this agent's approuter may reach it
+kind: NetworkPolicy
+metadata: { namespace: s4pc, name: explore-accelerator-ingress }
+spec:
+  podSelector: { matchLabels: { app: explore-accelerator } }
+  policyTypes: [Ingress]
+  ingress: [{ from: [{ podSelector: { matchLabels: { app: explore-accelerator-approuter } } }], ports: [{ port: 3000, protocol: TCP }] }]

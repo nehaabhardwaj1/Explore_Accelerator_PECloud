@@ -99,6 +99,20 @@ async def health():
     }
 
 
+# ── Signed-in user ────────────────────────────────────────────────────────────
+
+@app.get("/api/me")
+async def api_me(request: Request):
+    """Who the approuter says is calling.
+
+    The app has no login of its own; identity comes from the JWT the approuter
+    forwards. Running locally there is no approuter, so this reports the
+    anonymous user and nothing depends on it.
+    """
+    from auth import current_user
+    return current_user(request)
+
+
 # ── Status endpoint ───────────────────────────────────────────────────────────
 
 @app.get("/api/status")

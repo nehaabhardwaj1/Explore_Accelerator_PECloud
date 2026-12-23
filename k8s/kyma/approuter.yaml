@@ -1,0 +1,82 @@
+# SAP Application Router — this is what enforces authentication. The APIRule
+# points here, not at the app.
+#
+# The UI is served under /explore-accelerator/ (keep the trailing slash), which
+# is why every URL in public/ is relative.
+apiVersion: v1
+kind: ConfigMap
+metadata: { namespace: s4pc, name: explore-accelerator-approuter-config }
+data:
+  # Routes are matched in order. The two A2A routes are deliberately
+  # unauthenticated so agent-to-agent callers keep working; they stay at the host
+  # root because that is where A2A discovery expects the agent card.
+  xs-app.json: |
+    { "authenticationMethod": "route", "sessionTimeout": 60,
+      "routes": [ { "source": "^/(\\.well-known/agent\\.json)$", "target": "$1", "destination": "explore-accelerator",
+                    "authenticationType": "none", "csrfProtection": false },
+                  { "source": "^/(a2a.*)$", "target": "$1", "destination": "explore-accelerator",
+                    "authenticationType": "none", "csrfProtection": false },
+                  { "source": "^/explore-accelerator/(.*)$", "target": "$1", "destination": "explore-accelerator",
+                    "authenticationType": "xsuaa", "scope": "$XSAPPNAME.User", "csrfProtection": false } ] }
+  httpHeaders: |
+    [ { "Content-Security-Policy": "frame-ancestors 'self' https://*.cloud.sap https://*.hana.ondemand.com https://*.build.cloud.sap" } ]
+  destinations: |
+    [ { "name": "explore-accelerator", "url": "http://explore-accelerator.s4pc.svc.cluster.local:3000", "timeout": 900000, "forwardAuthToken": true } ]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { namespace: s4pc, name: explore-accelerator-approuter, labels: { app: explore-accelerator-approuter } }
+spec:
+  replicas: 1                      # sessions are in memory
+  selector: { matchLabels: { app: explore-accelerator-approuter } }
+  template:
+    metadata: { labels: { app: explore-accelerator-approuter } }
+    spec:
+      imagePullSecrets: [{ name: dockerregistry-config }]
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: approuter
+          image: localhost:32137/explore-accelerator-approuter:latest
+          imagePullPolicy: Always
+          ports: [{ containerPort: 5000 }]
+          env:
+            - { name: PORT, value: "5000" }
+            - { name: SERVICE_BINDING_ROOT, value: /bindings }
+            - { name: SEND_XFRAMEOPTIONS, value: "false" }           # Work Zone iframe
+            - { name: COOKIES, value: '{"SameSite":"None"}' }         # never add "Secure"
+            - { name: httpHeaders, valueFrom: { configMapKeyRef: { name: explore-accelerator-approuter-config, key: httpHeaders } } }
+            - { name: destinations, valueFrom: { configMapKeyRef: { name: explore-accelerator-approuter-config, key: destinations } } }
+          volumeMounts:
+            - { name: config, mountPath: /app/xs-app.json, subPath: xs-app.json, readOnly: true }
+            - { name: xsuaa, mountPath: /bindings/explore-accelerator-xsuaa, readOnly: true }
+          readinessProbe: { tcpSocket: { port: 5000 }, initialDelaySeconds: 5 }
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: 500m, memory: 512Mi } }
+      volumes:
+        - { name: config, configMap: { name: explore-accelerator-approuter-config } }
+        - { name: xsuaa, secret: { secretName: explore-accelerator-xsuaa } }
+---
+apiVersion: v1
+kind: Service
+metadata: { namespace: s4pc, name: explore-accelerator-approuter }
+spec: { selector: { app: explore-accelerator-approuter }, ports: [{ port: 5000, targetPort: 5000 }] }
+---
+apiVersion: gateway.kyma-project.io/v2     # noAuth is correct: the approuter does the login
+kind: APIRule
+metadata: { namespace: s4pc, name: explore-accelerator-approuter }
+spec:
+  hosts: ["explore-accelerator.a0967b4.kyma.ondemand.com"]
+  gateway: kyma-system/kyma-gateway
+  service: { name: explore-accelerator-approuter, port: 5000 }
+  timeout: 900
+  rules: [{ path: "/{**}", methods: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS], noAuth: true }]
+---
+apiVersion: networking.k8s.io/v1      # only the Istio ingress gateway may reach the approuter
+kind: NetworkPolicy
+metadata: { namespace: s4pc, name: explore-accelerator-approuter-ingress }
+spec:
+  podSelector: { matchLabels: { app: explore-accelerator-approuter } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } },
+               podSelector: { matchLabels: { app: istio-ingressgateway } } }]
+      ports: [{ port: 5000, protocol: TCP }]
