@@ -255,7 +255,10 @@ async def _generate_and_enrich(item: dict, context: dict, past_decisions: list,
                     'anywhere. Where a question would otherwise name one, write it as '
                     '"To confirm in workshop: [category] configuration approach". Questions about '
                     'master data, number ranges, organisational structure, authorisation, integration '
-                    'and reporting are still expected and should be written normally.')
+                    'and reporting are still expected and should be written normally. '
+                    'This absence is background for you, not wording for the client: never write '
+                    '"without a dedicated Fiori app", "since no app exists" or similar into a question. '
+                    'Ask about the business decision directly instead.')
     else:
         app_rule = ('IMPORTANT: If the description does not give enough detail to name a real Fiori app, '
                     'write the question as "To confirm in workshop: [category] configuration approach" '
@@ -268,6 +271,32 @@ async def _generate_and_enrich(item: dict, context: dict, past_decisions: list,
                          "do not name a Fiori app.")
     else:
         naming_clause = "Each question must name a specific Fiori app or BTP service."
+
+    # A KDD row records a design decision, so the question has to be answerable
+    # only by making one. A yes/no opener ("Will you use X?") is answerable with
+    # one word that decides nothing, and it silently narrows the workshop to the
+    # options the generator happened to think of. Open forms make the client
+    # supply the design. Measured on BDQ this shows up as compound questions —
+    # "Will X be required, and what are the rules?" — which still lead with the
+    # dead yes/no half, so the rule targets the opening word specifically.
+    phrasing_rule = (
+        'PHRASING: Every designQuestion must be open-ended and must begin with '
+        '"How", "What", "Which", "Where" or "Who". Never begin a question with '
+        'Will/Do/Does/Is/Are/Should/Can/Has/Must or any other yes-no verb, and never '
+        'offer a closed either/or choice. The answer has to BE the design decision, '
+        'not a yes or no that leaves the decision unmade. If a question would naturally '
+        'start "Will X be required…", rewrite it as "What X is required…" or '
+        '"Under what conditions is X required…". Do not evade this by welding a yes-no '
+        'opener onto an open follow-up — "Will X be needed, and how is it set up?" is '
+        'still wrong; ask only the open half. '
+        'Open phrasing does NOT excuse dropping the app name — both rules bind the same '
+        'sentence, and measurement shows the app name is what gets sacrificed. '
+        '"What authorisation roles are required for users accessing Display Customer '
+        'Balances (Version 2)?" satisfies both; "What authorisation roles are required '
+        'for AR users?" fails the naming rule. Keep the app name in authorisation, number '
+        'range, organisational structure and data migration questions especially, since '
+        'those are the easiest ones to leave generic.'
+    )
 
     past_block = ""
     if past_decisions:
@@ -283,6 +312,7 @@ Scope: {item['id']} — {item['name']} | LOB: {item.get('lob','')} | Module: {mo
 
 Rules: Cloud PE only. {naming_clause} No ABAP/ECC/SAP GUI/on-premise.
 {app_rule}
+{phrasing_rule}
 
 Cover: [2] Fiori Config  [2] Master Data  [2] Approval/Workflow  [1] Outputs/Forms
        [2] Integration  [1] Reporting  [1] Authorisation  [2] Data Migration
@@ -291,7 +321,7 @@ Cover: [2] Fiori Config  [2] Master Data  [2] Approval/Workflow  [1] Outputs/For
 Return ONLY a JSON array of exactly 15 objects:
 [{{
   "kddId": "{item['id']}-KDD-001",
-  "designQuestion": "specific question naming Fiori app (max 150 chars)",
+  "designQuestion": "open question starting How/What/Which/Where/Who, naming Fiori app (max 150 chars)",
   "fitGap": "Fit"|"Partial Fit"|"Gap",
   "complexity": "Low"|"Medium"|"High",
   "l1": "top-level area e.g. Finance",
