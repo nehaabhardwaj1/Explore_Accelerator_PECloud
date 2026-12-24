@@ -245,10 +245,29 @@ async def _generate_and_enrich(item: dict, context: dict, past_decisions: list,
                     'created".' + partial + ' If no listed app fits a question, write that question as '
                     '"To confirm in workshop: [category] configuration approach" — do NOT invent an '
                     'app name.')
+    elif context.get("fioriAppsNone"):
+        # The brain answered about this scope item and listed no released apps,
+        # so every app name the model could produce would be invented. Without
+        # this branch the standing "name a specific Fiori app" rule pushes it
+        # into exactly that.
+        app_rule = ('IMPORTANT: The SAP catalogue lists NO released SAP Fiori apps for this scope item. '
+                    'There is therefore no app name you could use correctly — do NOT name a Fiori app '
+                    'anywhere. Where a question would otherwise name one, write it as '
+                    '"To confirm in workshop: [category] configuration approach". Questions about '
+                    'master data, number ranges, organisational structure, authorisation, integration '
+                    'and reporting are still expected and should be written normally.')
     else:
         app_rule = ('IMPORTANT: If the description does not give enough detail to name a real Fiori app, '
                     'write the question as "To confirm in workshop: [category] configuration approach" '
                     '— do NOT fabricate an app name.')
+
+    # The standing rule below demands an app name on every question. Where the
+    # catalogue has none to give, that demand is an instruction to invent.
+    if context.get("fioriAppsNone") and not apps:
+        naming_clause = ("Name a specific BTP service only where one genuinely applies; "
+                         "do not name a Fiori app.")
+    else:
+        naming_clause = "Each question must name a specific Fiori app or BTP service."
 
     past_block = ""
     if past_decisions:
@@ -262,7 +281,7 @@ Scope: {item['id']} — {item['name']} | LOB: {item.get('lob','')} | Module: {mo
 {desc_block}
 {past_block}
 
-Rules: Cloud PE only. Each question must name a specific Fiori app or BTP service. No ABAP/ECC/SAP GUI/on-premise.
+Rules: Cloud PE only. {naming_clause} No ABAP/ECC/SAP GUI/on-premise.
 {app_rule}
 
 Cover: [2] Fiori Config  [2] Master Data  [2] Approval/Workflow  [1] Outputs/Forms

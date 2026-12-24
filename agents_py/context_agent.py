@@ -58,6 +58,12 @@ async def _brain_facts(scope_id: str) -> dict:
 
     facts: dict = {}
 
+    # "The brain has no apps for this item" and "the brain did not answer" are
+    # different facts and must not collapse into one. If it answered about the
+    # item at all, its silence on apps is informative: the catalogue lists none,
+    # so any app the generator names would be invented.
+    answered = any(isinstance(x, dict) for x in (detail, process, deps))
+
     if isinstance(process, dict):
         apps = [a for a in (process.get("applications") or []) if isinstance(a, str)]
         if apps:
@@ -93,9 +99,13 @@ async def _brain_facts(scope_id: str) -> dict:
         if reqs:
             facts["prerequisites"] = reqs[:_MAX_PREREQUISITES]
 
+    if answered and not facts.get("fioriApps"):
+        facts["fioriAppsNone"] = True
+
     if facts:
-        log.info("%s — brain: %d apps, %d master data, %d prerequisites",
+        log.info("%s — brain: %d apps%s, %d master data, %d prerequisites",
                  scope_id, len(facts.get("fioriApps", [])),
+                 " (none released)" if facts.get("fioriAppsNone") else "",
                  len(facts.get("masterData", [])), len(facts.get("prerequisites", [])))
     return facts
 
